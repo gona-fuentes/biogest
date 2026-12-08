@@ -11,6 +11,13 @@ db.sqlite3
 # Archivos de entorno y seguridad
 .env
 
+# Herramientas de compilación de la interfaz (Tailwind)
+node_modules/
+package-lock.json
+
 # Archivos de sistema operativo
 .DS_Store
 Thumbs.db
+# Archivos subidos (firmas, consentimientos, informes): nunca al repositorio
+media/
+staticfiles/

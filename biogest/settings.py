@@ -1,23 +1,58 @@
+"""
+Configuración de Biogest.
+
+Los valores sensibles (clave secreta, credenciales de base de datos y de
+correo) se leen desde variables de entorno o desde un archivo .env que no
+se sube al repositorio. Ver .env.example.
+"""
 import os
 from pathlib import Path
 
-# Build paths inside the project like this: BASE_DIR / 'subdir'.
+from django.core.exceptions import ImproperlyConfigured
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
+def _cargar_env(ruta):
+    """Lector mínimo de archivos .env (CLAVE=valor), sin dependencias externas."""
+    if not ruta.exists():
+        return
+    for linea in ruta.read_text(encoding='utf-8').splitlines():
+        linea = linea.strip()
+        if not linea or linea.startswith('#') or '=' not in linea:
+            continue
+        clave, valor = linea.split('=', 1)
+        os.environ.setdefault(clave.strip(), valor.strip().strip('"').strip("'"))
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-fp6rtxx1fw5v1v+up*s&nd-wi6am58-^h-_+er4g=+lg5a!q)*'
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
-
-ALLOWED_HOSTS = []
+_cargar_env(BASE_DIR / '.env')
 
 
-# Application definition
+def env(clave, defecto=None):
+    return os.environ.get(clave, defecto)
+
+
+def env_bool(clave, defecto=False):
+    return str(env(clave, str(defecto))).lower() in ('1', 'true', 'si', 'sí', 'yes')
+
+
+DEBUG = env_bool('DJANGO_DEBUG', False)
+
+SECRET_KEY = env('DJANGO_SECRET_KEY')
+if not SECRET_KEY:
+    if DEBUG:
+        # Solo para correr en el equipo del desarrollador. El servidor exige su propia clave.
+        SECRET_KEY = 'django-insecure-solo-desarrollo-no-usar-en-produccion'
+    else:
+        raise ImproperlyConfigured(
+            'Falta DJANGO_SECRET_KEY. Copie .env.example como .env y complete el valor '
+            '(para trabajar en el equipo local basta con DJANGO_DEBUG=True).'
+        )
+
+ALLOWED_HOSTS = [h.strip() for h in env('DJANGO_ALLOWED_HOSTS', '127.0.0.1,localhost').split(',') if h.strip()]
+if DEBUG and '[::1]' not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append('[::1]')
+
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -29,8 +64,6 @@ INSTALLED_APPS = [
     'simple_history',
     'biopsias',
     'usuarios',
-
-    # LIBRERÍAS DE SEGURIDAD 2FA
     'django_otp',
     'django_otp.plugins.otp_static',
     'django_otp.plugins.otp_totp',
@@ -46,6 +79,10 @@ MIDDLEWARE = [
     'django_otp.middleware.OTPMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    # Auditoría: usuario e IP en el historial y registro de accesos (Decreto 41 art. 12, Ley 21.459)
+    'simple_history.middleware.HistoryRequestMiddleware',
+    'biopsias.middleware.RegistroAccesoMiddleware',
+    'biogest.middleware.RedirigirUsuariosAutenticadosMiddleware',
 ]
 
 ROOT_URLCONF = 'biogest.urls'
@@ -68,72 +105,97 @@ TEMPLATES = [
 WSGI_APPLICATION = 'biogest.wsgi.application'
 
 
-# Database
-# https://docs.djangoproject.com/en/6.0/ref/settings/#databases
-
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+# Base de datos: SQLite en desarrollo, PostgreSQL en el servidor (DB_ENGINE=postgresql)
+if env('DB_ENGINE', 'sqlite') == 'postgresql':
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': env('DB_NAME'),
+            'USER': env('DB_USER'),
+            'PASSWORD': env('DB_PASSWORD'),
+            'HOST': env('DB_HOST', 'localhost'),
+            'PORT': env('DB_PORT', '5432'),
+            'CONN_MAX_AGE': 60,
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
 
-
-# Password validation
-# https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
 
 AUTH_PASSWORD_VALIDATORS = [
-    {
-        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
-    },
+    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 8}},
+    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
 
 
-# Internationalization
-# https://docs.djangoproject.com/en/6.0/topics/i18n/
-
-LANGUAGE_CODE = 'en-us'
-
-TIME_ZONE = 'UTC'
-
+# Idioma y hora de Chile; fechas en formato DD/MM/AAAA
+LANGUAGE_CODE = 'es-cl'
+TIME_ZONE = 'America/Santiago'
 USE_I18N = True
-
 USE_TZ = True
-
-
-# Static files (CSS, JavaScript, Images)
-# https://docs.djangoproject.com/en/6.0/howto/static-files/
+DATE_INPUT_FORMATS = ['%d/%m/%Y', '%Y-%m-%d']
+DATE_FORMAT = 'd/m/Y'
+DATETIME_FORMAT = 'd/m/Y H:i'
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+# Estáticos propios del proyecto (hoja de Tailwind compilada). STATIC_ROOT es
+# la carpeta de destino de collectstatic y nunca se edita a mano.
+STATICFILES_DIRS = [BASE_DIR / 'static']
+
+# Archivos subidos (firmas, consentimientos e informes emitidos)
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
 AUTH_USER_MODEL = 'usuarios.User'
 LOGIN_URL = 'two_factor:login'
-LOGIN_REDIRECT_URL = 'inicio'  # O 'dashboard' (la ruta a donde entran al loguearse)
-LOGOUT_REDIRECT_URL = 'two_factor:login' # <--- ESTA ES LA QUE CAUSABA EL ERRO
+LOGIN_REDIRECT_URL = 'inicio'
+LOGOUT_REDIRECT_URL = 'two_factor:login'
 
+# Usuarios autenticados sin el rol requerido van aquí (403), no al login
+ACCESO_DENEGADO_URL = '/acceso-denegado/'
 
-#Expiración de sesión por inactividad (10 minutos)
-SESSION_COOKIE_AGE = 600 
+# Cierre de sesión tras 10 minutos sin actividad (Ley 21.663, NS-08).
+# SESSION_SAVE_EVERY_REQUEST renueva el plazo en cada solicitud.
+# En desarrollo se puede alargar con SESSION_COOKIE_AGE en el .env.
+SESSION_COOKIE_AGE = int(env('SESSION_COOKIE_AGE', '600'))
+SESSION_SAVE_EVERY_REQUEST = True
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 
+# Endurecimiento cuando el sitio corre con DEBUG desactivado (servidor).
+# En localhost (http://127.0.0.1) estas cookies seguras impedirían iniciar
+# sesión, porque el navegador solo las envía por HTTPS.
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    X_FRAME_OPTIONS = 'DENY'
 
+EMAIL_HOST = env('EMAIL_HOST', '')
+EMAIL_PORT = int(env('EMAIL_PORT', '465'))
+EMAIL_USE_SSL = env_bool('EMAIL_USE_SSL', True)
+EMAIL_HOST_USER = env('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = env('EMAIL_HOST_PASSWORD', '')
+DEFAULT_FROM_EMAIL = EMAIL_HOST_USER or 'no-responder@localhost'
 
+# Sin servidor de correo configurado (caso típico en el equipo local) el envío
+# se imprime en la consola en vez de fallar con un error de conexión.
+if EMAIL_HOST:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 
-
-
-
-# CORREO
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-EMAIL_HOST = 'mail.gona.cl'
-EMAIL_PORT = 465
-EMAIL_USE_SSL = True
-EMAIL_HOST_USER = 'contacto@gona.cl'
-EMAIL_HOST_PASSWORD = 'Dz%Tz0Fg.%v26NG4'
+# Etiquetas QR de los frascos: tamaño de cada etiqueta en mm (ancho, alto).
+# Se define en el .env como ETIQUETA_QR_MM=76x40 para el rollo de 80 mm de la impresora
+# del Servicio. El ancho no debe superar el área imprimible
+# del rollo más los 2 mm de margen interno por lado (unos 52 mm en papel de 58 mm y 76 mm en papel de 80 mm).
+_etiqueta = env('ETIQUETA_QR_MM', '76x40').lower().split('x')
+ETIQUETA_QR_MM = (int(_etiqueta[0]), int(_etiqueta[1]))

@@ -1,32 +1,24 @@
-<!DOCTYPE html>
+{% load static biogest_extras %}<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Biogest - Trazabilidad de Biopsias{% endblock %}</title>
-    
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        clinica: '#064e3b',    // Verde oscuro esmeralda
-                        patologia: '#10b981',  // Verde esmeralda brillante
-                        darkbg: '#111827',     // Fondo oscuro degradado
-                        critico: '#ef4444',    // Rojo de alerta médica
-                    }
-                }
-            }
-        }
-    </script>
+    {# Tailwind compilado en el proyecto (static/css/biogest.css). Antes se       #}
+    {# cargaba desde cdn.tailwindcss.com, que la red hospitalaria corta: la hoja  #}
+    {# nunca llegaba y el sitio se veía sin estilos. Los colores de la paleta     #}
+    {# (clinica, patologia, darkbg, critico) están en tailwind.config.js.         #}
+    <link rel="stylesheet" href="{% static 'css/biogest.css' %}">
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body class="bg-gray-100 text-gray-800 font-sans antialiased min-h-screen flex">
 
-    <aside id="sidebar" class="bg-gradient-to-b from-clinica via-gray-900 to-darkbg text-white w-64 min-h-screen flex flex-col justify-between transition-all duration-300 z-40 fixed lg:relative -translate-x-full lg:translate-x-0 shadow-xl">
+    {# Barra lateral fija: en pantallas grandes queda pegada arriba (sticky) con la altura de la ventana, #}
+    {# así solo se desplaza el contenido. En el celular sigue siendo el menú que entra desde la izquierda. #}
+    <aside id="sidebar" class="bg-gradient-to-b from-clinica via-gray-900 to-darkbg text-white w-64 shrink-0 h-screen overflow-y-auto flex flex-col justify-between transition-all duration-300 z-40 fixed top-0 left-0 lg:sticky -translate-x-full lg:translate-x-0 shadow-xl">
         <div>
             <div class="p-5 border-b border-emerald-900/50 flex items-center justify-between">
                 <a href="{% url 'inicio' %}" class="flex items-center gap-3 text-xl font-bold tracking-wider hover:text-emerald-300 transition">
@@ -71,6 +63,12 @@
                     <a href="{% url 'lista_pacientes' %}" class="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-emerald-900/60 transition text-gray-200 hover:text-white">
                         <i class="fa-solid fa-id-card-clip w-5 text-patologia"></i> Fichas Clínicas
                     </a>
+                    <a href="{% url 'custodia_escanear' %}" class="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-emerald-900/60 transition text-gray-200 hover:text-white">
+                        <i class="fa-solid fa-qrcode w-5 text-patologia"></i> Custodia (lectura QR)
+                    </a>
+                    <a href="{% url 'verificar_informe' %}" class="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-emerald-900/60 transition text-gray-200 hover:text-white">
+                        <i class="fa-solid fa-shield-halved w-5 text-patologia"></i> Verificar informe
+                    </a>
 
                     <p class="text-[11px] font-semibold text-emerald-400 uppercase tracking-wider px-3 pt-4 mb-2">Gestión & Reportes</p>
 
@@ -109,6 +107,10 @@
                         <p class="text-[10px] text-emerald-400 truncate">
                             {% if user.is_superuser %}Administrador{% else %}Usuario Activo{% endif %}
                         </p>
+                        {# Acceso directo al segundo factor para todos los roles (Ley 21.663) #}
+                        <a href="{% url 'two_factor:profile' %}" title="Seguridad de la cuenta (2FA)" class="mt-1 inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded {% if user|tiene_2fa %}bg-emerald-700/60 text-emerald-100 hover:bg-emerald-700{% else %}bg-amber-400 text-amber-950 hover:bg-amber-300{% endif %}">
+                            <i class="fa-solid fa-shield-halved"></i> {% if user|tiene_2fa %}2FA activo{% else %}2FA pendiente{% endif %}
+                        </a>
                     </div>
                 </div>
                 <form action="{% url 'logout' %}" method="post">
@@ -131,11 +133,13 @@
 
         <main class="flex-grow p-4 lg:p-8 overflow-y-auto">
             {% if messages %}
-                <div class="space-y-2 mb-6 max-w-5xl mx-auto">
+                {# Avisos temporales: se ocultan solos (éxito a los 5 s, error a los 10 s); al pasar el mouse se detiene la cuenta #}
+                <div id="mensajes-flash" class="space-y-2 mb-6 max-w-5xl mx-auto">
                     {% for message in messages %}
-                        <div class="p-4 rounded-lg shadow-sm text-sm font-semibold flex items-center gap-3 {% if message.tags == 'error' %}bg-red-100 text-red-800 border border-red-200{% else %}bg-emerald-100 text-emerald-800 border border-emerald-200{% endif %}">
+                        <div role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}" data-duracion="{% if message.tags == 'error' %}10000{% else %}5000{% endif %}" class="mensaje-flash transition-opacity duration-500 p-4 rounded-lg shadow-sm text-sm font-semibold flex items-center gap-3 {% if message.tags == 'error' %}bg-red-100 text-red-800 border border-red-200{% else %}bg-emerald-100 text-emerald-800 border border-emerald-200{% endif %}">
                             <i class="fa-solid {% if message.tags == 'error' %}fa-circle-exclamation text-red-600{% else %}fa-circle-check text-emerald-600{% endif %} text-lg"></i>
-                            {{ message }}
+                            <span class="flex-1">{{ message }}</span>
+                            <button type="button" aria-label="Cerrar aviso" title="Cerrar" class="cerrar-flash text-xl leading-none opacity-60 hover:opacity-100 px-1">&times;</button>
                         </div>
                     {% endfor %}
                 </div>
@@ -146,6 +150,23 @@
     </div>
 
     <script>
+        // Avisos temporales (mensajes de Django)
+        (function () {
+            function ocultar(aviso) {
+                if (aviso.dataset.cerrando) return;
+                aviso.dataset.cerrando = '1';
+                aviso.classList.add('opacity-0');
+                setTimeout(() => aviso.remove(), 500);
+            }
+            document.querySelectorAll('.mensaje-flash').forEach(aviso => {
+                const duracion = parseInt(aviso.dataset.duracion) || 5000;
+                let temporizador = setTimeout(() => ocultar(aviso), duracion);
+                aviso.addEventListener('mouseenter', () => clearTimeout(temporizador));
+                aviso.addEventListener('mouseleave', () => { temporizador = setTimeout(() => ocultar(aviso), 2000); });
+                aviso.querySelector('.cerrar-flash').addEventListener('click', () => ocultar(aviso));
+            });
+        })();
+
         function toggleSidebar() {
             document.getElementById('sidebar').classList.toggle('-translate-x-full');
         }
@@ -216,4 +237,4 @@
 
 
 </body>
-</html>
+</html>

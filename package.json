@@ -1,0 +1,13 @@
+{
+  "name": "biogest-interfaz",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Compilación de Tailwind CSS para las plantillas de Biogest",
+  "scripts": {
+    "css": "tailwindcss -i ./static/css/entrada.css -o ./static/css/biogest.css --minify",
+    "css:watch": "tailwindcss -i ./static/css/entrada.css -o ./static/css/biogest.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}

@@ -23,5 +23,25 @@
             <a href="{% url 'two_factor:setup' %}" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2.5 rounded-lg shadow-md transition-all">Configurar 2FA</a>
         </div>
     {% endif %}
+
+    {% if default_device %}
+    <div class="mt-6 border border-slate-200 p-5 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div>
+            <h3 class="font-bold text-slate-800"><i class="fa-solid fa-key text-slate-500"></i> Códigos de respaldo</h3>
+            <p class="text-xs text-slate-500 font-medium">
+                {% if backup_tokens %}Tiene {{ backup_tokens }} código{{ backup_tokens|pluralize }} disponible{{ backup_tokens|pluralize }} para entrar si no tiene el celular.
+                {% else %}Genere códigos de un solo uso para entrar si pierde o no tiene el celular.{% endif %}
+            </p>
+        </div>
+        <a href="{% url 'two_factor:backup_tokens' %}" class="bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold px-4 py-2.5 rounded-lg shadow-sm whitespace-nowrap">
+            {% if backup_tokens %}Ver códigos{% else %}Generar códigos{% endif %}
+        </a>
+    </div>
+    {% endif %}
+
+    <p class="mt-6 text-xs text-slate-500">
+        <i class="fa-solid fa-circle-info"></i>
+        Si pierde el celular y no tiene códigos de respaldo, pida al administrador que restablezca su segundo factor.
+    </p>
 </div>
-{% endblock %}
+{% endblock %}

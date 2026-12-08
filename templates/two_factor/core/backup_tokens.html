@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Códigos de respaldo 2FA{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto mt-10 bg-white p-8 rounded-2xl shadow-xl border border-slate-200">
+    <h2 class="text-2xl font-black text-slate-800 mb-2"><i class="fa-solid fa-key text-emerald-600"></i> Códigos de respaldo</h2>
+    <p class="text-sm text-slate-500 mb-6">
+        Si no tiene el celular a mano, puede iniciar sesión con uno de estos códigos en lugar del código de la aplicación.
+        Cada código sirve una sola vez. Al generar códigos nuevos, los anteriores dejan de servir.
+    </p>
+
+    {% if device.token_set.count %}
+        <div id="codigos" class="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-5 mb-4">
+            {% for token in device.token_set.all %}
+                <code class="font-mono text-lg font-bold text-slate-800 text-center tracking-widest">{{ token.token }}</code>
+            {% endfor %}
+        </div>
+        <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-6">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+            Imprímalos o anótelos y guárdelos en un lugar seguro, fuera del computador. Quien los tenga puede entrar a su cuenta junto con su clave.
+        </p>
+    {% else %}
+        <p class="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-4 mb-6">Todavía no tiene códigos de respaldo.</p>
+    {% endif %}
+
+    <form method="post" class="flex flex-col sm:flex-row gap-3 justify-end">
+        {% csrf_token %}{{ form.as_p }}
+        <a href="{% url 'two_factor:profile' %}" class="px-5 py-2.5 text-sm font-bold text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200 text-center">Volver</a>
+        {% if device.token_set.count %}
+        <button type="button" onclick="window.print()" class="px-5 py-2.5 text-sm font-bold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50">
+            <i class="fa-solid fa-print"></i> Imprimir
+        </button>
+        {% endif %}
+        <button type="submit" class="px-5 py-2.5 text-sm font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-500 shadow-md">
+            {% if device.token_set.count %}Generar códigos nuevos{% else %}Generar códigos{% endif %}
+        </button>
+    </form>
+</div>
+{% endblock %}

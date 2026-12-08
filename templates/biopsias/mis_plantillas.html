@@ -17,13 +17,6 @@
         </button>
     </div>
 
-    {% if messages %}
-        {% for message in messages %}
-            <div class="p-4 rounded-md text-sm font-semibold {% if message.tags == 'error' %}bg-red-100 text-red-800 border border-red-200{% else %}bg-emerald-100 text-emerald-800 border border-emerald-200{% endif %}">
-                <i class="fa-solid {% if message.tags == 'error' %}fa-circle-exclamation{% else %}fa-circle-check{% endif %} mr-2"></i> {{ message }}
-            </div>
-        {% endfor %}
-    {% endif %}
 
     <div class="bg-white rounded-lg shadow-md overflow-hidden border border-gray-200">
         <div class="overflow-x-auto">
@@ -176,4 +169,4 @@
         document.getElementById('modal-eliminar-plantilla').classList.replace('flex', 'hidden');
     }
 </script>
-{% endblock %}
+{% endblock %}

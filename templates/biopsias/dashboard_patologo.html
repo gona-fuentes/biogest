@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load biogest_extras %}
 
 {% block title %}Bandeja de Patología - Biogest{% endblock %}
 
@@ -10,66 +11,84 @@
                 <i class="fa-solid fa-inbox text-clinica"></i> Muestras Pendientes de Evaluación
             </h1>
             <span class="bg-emerald-100 text-emerald-800 text-xs font-bold px-3 py-1 rounded-full border border-emerald-200">
-                {{ muestras_pendientes|length }} disponible(s)
+                {{ muestras_pendientes|length }} pendiente(s)
             </span>
         </div>
 
+        {# Token CSRF para las llamadas del chat aunque la bandeja esté vacía #}
+        <form id="csrf-chat" class="hidden">{% csrf_token %}</form>
+
         <div id="contenedor-muestras" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {% for muestra in muestras_pendientes %}
-            <div class="muestra-card bg-white rounded-lg shadow border-t-4 {% if muestra.resultado_critico %}border-critico{% else %}border-patologia{% endif %} p-5 flex flex-col justify-between transition-all duration-500" data-id="{{ muestra.id }}">
+            <div class="muestra-card bg-white rounded-lg shadow border-t-4 {% if muestra.resultado_critico %}border-critico{% else %}border-patologia{% endif %} p-5 flex flex-col justify-between transition-all duration-500" data-id="{{ muestra.id }}" data-patologo="{{ muestra.patologo_id|default:'' }}">
                 <div>
                     <div class="flex justify-between items-start mb-2">
                         <h3 class="text-xl font-black text-gray-800">{{ muestra.numero_correlativo }}</h3>
                         {% if muestra.resultado_critico %}
                             <span class="bg-red-100 text-red-800 text-[10px] font-bold px-2 py-1 rounded uppercase tracking-wider"><i class="fa-solid fa-triangle-exclamation"></i> Crítico</span>
                         {% else %}
-                            <span class="bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold px-2 py-1 rounded">{{ muestra.estado }}</span>
+                            <span class="{% if muestra.estado == 'Ingresada' %}bg-amber-50 text-amber-800 border-amber-200{% else %}bg-emerald-50 text-emerald-700 border-emerald-200{% endif %} border text-xs font-bold px-2 py-1 rounded">{{ muestra.estado }}</span>
                         {% endif %}
                     </div>
-                    <p class="text-sm text-gray-600 mb-1"><strong><i class="fa-solid fa-user text-gray-400 w-4"></i></strong> {{ muestra.paciente.nombre_completo }}</p>
-                    <p class="text-sm text-gray-600 mb-1"><strong><i class="fa-solid fa-id-card text-gray-400 w-4"></i></strong> {{ muestra.paciente.rut }}</p>
-                    <p class="text-sm text-gray-600 mb-1"><strong><i class="fa-solid fa-vial text-gray-400 w-4"></i></strong> {{ muestra.tipo_examen.nombre }}</p>
+                    {# Circular 21: nombre social primero. Ley 20.584: RUT enmascarado en la bandeja #}
+                    <p class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-user text-gray-400 w-4"></i> {{ muestra.paciente.nombre_preferente }}</p>
+                    <p class="text-sm text-gray-600 mb-1 font-mono"><i class="fa-solid fa-id-card text-gray-400 w-4"></i> {{ muestra.paciente.rut|rut_mask }}</p>
+                    <p class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-vial text-gray-400 w-4"></i> {{ muestra.tipo_examen.nombre }} · {{ muestra.cantidad_muestras }} frasco(s)</p>
                     <p class="text-xs text-gray-400 mt-3"><i class="fa-regular fa-calendar"></i> Ingresado: {{ muestra.fecha_recepcion|date:"d/m/Y" }}</p>
+                    <p class="text-xs mt-1 {% if muestra.patologo %}text-gray-500{% else %}text-amber-600 font-bold{% endif %}">
+                        <i class="fa-solid fa-user-doctor"></i>
+                        {% if muestra.patologo %}Responsable: {% if muestra.patologo == request.user %}usted{% else %}{{ muestra.patologo.get_full_name|default:muestra.patologo.username }}{% endif %}{% else %}Sin patólogo asignado{% endif %}
+                    </p>
                 </div>
-                
-                <div class="mt-4 pt-4 border-t border-gray-100 flex gap-2">
-                    <button id="btn-chat-{{ muestra.id }}" onclick="abrirModalChat('{{ muestra.id }}')" class="flex-1 text-center px-3 py-2 rounded text-xs font-bold border transition {% if muestra.alerta_chat_patologo %}bg-red-500 text-white border-red-600 animate-pulse shadow-md{% else %}bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100{% endif %}">
-                        <i class="fa-regular fa-comment-dots"></i> {% if muestra.alerta_chat_patologo %}Nuevo Mensaje{% else %}Chat{% endif %}
-                    </button>
-                    
-                    {% if not muestra.patologo %}
-                    <form method="POST" action="{% url 'asignar_patologo' muestra.id %}" class="flex-1">
-                        {% csrf_token %}
-                        <button type="submit" class="w-full text-center bg-clinica hover:bg-gray-900 text-white px-3 py-2 rounded text-xs font-bold transition shadow-md">
-                            <i class="fa-solid fa-hand-holding-medical"></i> Tomar Caso
+
+                <div class="mt-4 pt-4 border-t border-gray-100 space-y-2">
+                    <div class="flex gap-2">
+                        <button type="button" id="btn-chat-{{ muestra.id }}" onclick="abrirModalChat('{{ muestra.id }}')" class="flex-1 text-center px-3 py-2 rounded text-xs font-bold border transition {% if muestra.alerta_chat_patologo %}bg-red-500 text-white border-red-600 animate-pulse shadow-md{% else %}bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100{% endif %}">
+                            <i class="fa-regular fa-comment-dots"></i> {% if muestra.alerta_chat_patologo %}Nuevo Mensaje{% else %}Chat{% endif %}
                         </button>
+
+                        {% if not muestra.patologo %}
+                        <form method="POST" action="{% url 'asignar_patologo' muestra.id %}" class="flex-1">
+                            {% csrf_token %}
+                            <button type="submit" class="w-full text-center bg-clinica hover:bg-gray-900 text-white px-3 py-2 rounded text-xs font-bold transition shadow-md">
+                                <i class="fa-solid fa-hand-holding-medical"></i> Tomar Caso
+                            </button>
+                        </form>
+                        {% elif muestra.patologo == request.user or request.user.is_superuser %}
+                        <a href="{% url 'detalle_muestra' muestra.id %}" class="flex-1 text-center bg-patologia hover:bg-emerald-600 text-white px-3 py-2 rounded text-xs font-bold transition shadow-md">
+                            <i class="fa-solid fa-pen-to-square"></i> Evaluar
+                        </a>
+                        {% endif %}
+                    </div>
+
+                    {% if patologos %}
+                    <form method="POST" action="{% url 'asignar_patologo' muestra.id %}" class="flex gap-2">
+                        {% csrf_token %}
+                        <select name="patologo_id" required class="flex-1 text-xs border border-gray-300 rounded px-2 py-1.5">
+                            <option value="">{% if muestra.patologo %}Reasignar a...{% else %}Asignar a...{% endif %}</option>
+                            {% for p in patologos %}
+                            {% if p.id != muestra.patologo_id %}<option value="{{ p.id }}">{{ p.get_full_name|default:p.username }}</option>{% endif %}
+                            {% endfor %}
+                        </select>
+                        <button type="submit" class="bg-gray-700 hover:bg-gray-900 text-white px-3 py-1.5 rounded text-xs font-bold">Asignar</button>
                     </form>
-                    {% else %}
-                    <a href="{% url 'detalle_muestra' muestra.id %}" class="flex-1 text-center bg-patologia hover:bg-emerald-600 text-white px-3 py-2 rounded text-xs font-bold transition shadow-md">
-                        <i class="fa-solid fa-pen-to-square"></i> Evaluar
-                    </a>
                     {% endif %}
                 </div>
             </div>
 
-            <div id="chat-modal-{{ muestra.id }}" class="fixed inset-0 bg-black/50 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+            <div id="chat-modal-{{ muestra.id }}" class="chat-modal fixed inset-0 bg-black/50 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
                 <div class="bg-white rounded-lg shadow-xl max-w-lg w-full flex flex-col max-h-[80vh]">
                     <div class="p-4 border-b flex justify-between items-center bg-gray-50 rounded-t-lg">
                         <h3 class="font-bold text-gray-800"><i class="fa-solid fa-comments text-patologia"></i> Chat: {{ muestra.numero_correlativo }}</h3>
-                        <div class="flex items-center gap-2">
-                            <button onclick="marcarLeido('{{ muestra.id }}')" class="text-xs bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold px-2.5 py-1 rounded transition">
-                                <i class="fa-solid fa-check text-emerald-600 mr-1"></i> Marcar Leído
-                            </button>
-                            <button onclick="cerrarModalChat('{{ muestra.id }}')" class="text-gray-500 hover:text-red-500 font-bold ml-2"><i class="fa-solid fa-xmark text-lg"></i></button>
-                        </div>
+                        <button type="button" onclick="cerrarModalChat('{{ muestra.id }}')" aria-label="Cerrar chat" title="Cerrar" class="w-8 h-8 flex items-center justify-center rounded bg-gray-200 hover:bg-red-100 text-gray-600 hover:text-red-600 text-xl leading-none font-bold">&times;</button>
                     </div>
                     <div id="chat-box-{{ muestra.id }}" class="p-4 overflow-y-auto flex-1 space-y-3 bg-gray-50"></div>
                     <div class="p-4 border-t bg-white rounded-b-lg">
                         <form onsubmit="enviarMensaje(event, '{{ muestra.id }}')" class="flex gap-2">
-                            {% csrf_token %}
-                            <input type="text" id="input-msg-{{ muestra.id }}" required placeholder="Responder al laboratorio..." class="w-full text-sm px-3 py-2 border rounded focus:ring-patologia focus:outline-none">
-                            <button type="submit" class="bg-clinica hover:bg-gray-900 text-white font-bold px-4 py-2 rounded text-sm"><i class="fa-solid fa-paper-plane"></i></button>
+                            <input type="text" id="input-msg-{{ muestra.id }}" required maxlength="1000" autocomplete="off" placeholder="Responder al laboratorio..." class="flex-1 min-w-0 text-sm px-3 py-2 border rounded focus:ring-patologia focus:outline-none">
+                            <button type="submit" class="shrink-0 bg-clinica hover:bg-gray-900 text-white font-bold px-4 py-2 rounded text-sm flex items-center gap-2"><i class="fa-solid fa-paper-plane"></i> Enviar</button>
                         </form>
+                        <p id="chat-error-{{ muestra.id }}" class="text-xs text-red-600 mt-2 hidden"></p>
                     </div>
                 </div>
             </div>
@@ -119,8 +138,8 @@
                     {% for examen in historial_examenes %}
                     <tr class="hover:bg-gray-50">
                         <td class="py-3 px-4 font-bold text-clinica">{{ examen.numero_correlativo }}</td>
-                        <td class="py-3 px-4">{{ examen.paciente.nombre_completo }}</td>
-                        <td class="py-3 px-4">{{ examen.paciente.rut }}</td>
+                        <td class="py-3 px-4">{{ examen.paciente.nombre_preferente }}</td>
+                        <td class="py-3 px-4 font-mono">{{ examen.paciente.rut|rut_mask }}</td>
                         <td class="py-3 px-4">{{ examen.tipo_examen.nombre }}</td>
                         <td class="py-3 px-4">
                             {% if examen.resultado_critico %}
@@ -202,120 +221,156 @@
 </div>
 
 <script>
-    // Polling de Bandeja de Patólogo
+    const URL_CHAT = "{% url 'api_chat_examen' 999999 %}";
+    const urlChat = id => URL_CHAT.replace('999999', id);
+    const csrf = () => document.querySelector('#csrf-chat [name=csrfmiddlewaretoken]').value;
+    const ESTILO_ALERTA = "flex-1 text-center px-3 py-2 rounded text-xs font-bold border transition bg-red-500 text-white border-red-600 animate-pulse shadow-md";
+    const ESTILO_NORMAL = "flex-1 text-center px-3 py-2 rounded text-xs font-bold border transition bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100";
+    let chatIntervals = {};
+    let ultimoMensaje = {};
+
+    function hayChatAbierto() {
+        return document.querySelector('.chat-modal.flex') !== null;
+    }
+
+    function pintarBotonChat(id, alerta) {
+        const btn = document.getElementById('btn-chat-' + id);
+        if (!btn) return;
+        btn.className = alerta ? ESTILO_ALERTA : ESTILO_NORMAL;
+        btn.innerHTML = alerta ? '<i class="fa-regular fa-comment-dots"></i> Nuevo Mensaje' : '<i class="fa-regular fa-comment-dots"></i> Chat';
+    }
+
+    // Sondeo de la bandeja: una orden nueva o reasignada recarga la página para dibujar su tarjeta
     setInterval(() => {
         fetch("{% url 'api_check_pendientes' %}")
         .then(res => res.json())
         .then(data => {
-            if(data.muestras) {
-                const incomingIds = data.muestras.map(m => m.id);
-                const existingCards = Array.from(document.querySelectorAll('.muestra-card'));
-                const existingIds = existingCards.map(card => parseInt(card.getAttribute('data-id')));
+            if (!data.muestras) return;
+            const incomingIds = data.muestras.map(m => m.id);
+            const existingCards = Array.from(document.querySelectorAll('.muestra-card'));
+            const existingIds = existingCards.map(card => parseInt(card.dataset.id));
 
-                if (incomingIds.some(id => !existingIds.includes(id))) {
-                    window.location.reload();
-                    return;
-                }
-
-                existingCards.forEach(card => {
-                    const id = parseInt(card.getAttribute('data-id'));
-                    if(!incomingIds.includes(id)) {
-                        card.style.opacity = '0';
-                        card.style.transform = 'scale(0.9)';
-                        setTimeout(() => card.remove(), 500);
-                    }
-                });
-
-                data.muestras.forEach(m => {
-                    const btn = document.getElementById('btn-chat-' + m.id);
-                    if(btn) {
-                        if(m.alerta_chat) {
-                            btn.className = "flex-1 text-center px-3 py-2 rounded text-xs font-bold border transition bg-red-500 text-white border-red-600 animate-pulse shadow-md";
-                            btn.innerHTML = `<i class="fa-regular fa-comment-dots"></i> Nuevo Mensaje`;
-                        } else {
-                            btn.className = "flex-1 text-center px-3 py-2 rounded text-xs font-bold border transition bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100";
-                            btn.innerHTML = `<i class="fa-regular fa-comment-dots"></i> Chat`;
-                        }
-                    }
-                });
+            if (incomingIds.some(id => !existingIds.includes(id))) {
+                // No se recarga con un chat abierto; se hará al cerrarlo
+                if (hayChatAbierto()) { window.recargarAlCerrar = true; return; }
+                window.location.reload();
+                return;
             }
+
+            existingCards.forEach(card => {
+                const id = parseInt(card.dataset.id);
+                if (!incomingIds.includes(id) && !document.getElementById('chat-modal-' + id).classList.contains('flex')) {
+                    card.style.opacity = '0';
+                    card.style.transform = 'scale(0.9)';
+                    setTimeout(() => card.remove(), 500);
+                }
+            });
+
+            data.muestras.forEach(m => {
+                const abierto = document.getElementById('chat-modal-' + m.id)?.classList.contains('flex');
+                if (!abierto) pintarBotonChat(m.id, m.alerta_chat);
+            });
         }).catch(err => console.error(err));
     }, 3000);
 
-    let chatIntervals = {};
-
-    function abrirModalChat(id) { 
-        document.getElementById('chat-modal-' + id).classList.replace('hidden', 'flex'); 
+    function abrirModalChat(id) {
+        document.getElementById('chat-modal-' + id).classList.replace('hidden', 'flex');
+        ultimoMensaje[id] = null;
         cargarMensajes(id);
         marcarLeido(id);
-        chatIntervals[id] = setInterval(() => cargarMensajes(id), 2000); 
+        chatIntervals[id] = setInterval(() => cargarMensajes(id), 2000);
+        document.getElementById('input-msg-' + id).focus();
     }
 
-    function cerrarModalChat(id) { 
-        document.getElementById('chat-modal-' + id).classList.replace('flex', 'hidden'); 
-        if(chatIntervals[id]) clearInterval(chatIntervals[id]);
+    // Escape cierra el chat abierto
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        const abierto = document.querySelector('.chat-modal.flex');
+        if (abierto) cerrarModalChat(abierto.id.replace('chat-modal-', ''));
+    });
+
+    function cerrarModalChat(id) {
+        document.getElementById('chat-modal-' + id).classList.replace('flex', 'hidden');
+        if (chatIntervals[id]) clearInterval(chatIntervals[id]);
+        if (window.recargarAlCerrar) window.location.reload();
     }
 
     function marcarLeido(id) {
-        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value;
         const formData = new FormData();
         formData.append('action', 'marcar_leido');
-        if (csrfToken) formData.append('csrfmiddlewaretoken', csrfToken);
+        formData.append('lado', 'patologia');
+        formData.append('csrfmiddlewaretoken', csrf());
+        fetch(urlChat(id), { method: 'POST', body: formData })
+        .then(res => { if (res.ok) pintarBotonChat(id, false); });
+    }
 
-        const url = "{% url 'api_chat_examen' 0 %}".replace('0', id);
-        fetch(url, { method: 'POST', body: formData })
-        .then(() => {
-            const btn = document.getElementById('btn-chat-' + id);
-            if(btn) {
-                btn.className = "flex-1 text-center px-3 py-2 rounded text-xs font-bold border transition bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100";
-                btn.innerHTML = `<i class="fa-regular fa-comment-dots"></i> Chat`;
-            }
-        });
+    // Cada mensaje se arma con nodos de texto: lo que se escriba en el chat nunca se interpreta como HTML
+    function nodoMensaje(msg) {
+        const caja = document.createElement('div');
+        caja.className = 'bg-white p-3 rounded shadow-sm border text-sm ' + (msg.es_mio ? 'border-emerald-200 ml-8' : 'border-gray-200 mr-8');
+        const cabecera = document.createElement('span');
+        cabecera.className = 'font-bold text-xs text-gray-500 block mb-1';
+        cabecera.textContent = msg.usuario + ' - ' + msg.fecha;
+        const texto = document.createElement('p');
+        texto.className = 'text-gray-800 whitespace-pre-wrap break-words';
+        texto.textContent = msg.texto;
+        caja.append(cabecera, texto);
+        return caja;
     }
 
     function cargarMensajes(id) {
-        const url = "{% url 'api_chat_examen' 0 %}".replace('0', id);
-        fetch(url)
+        fetch(urlChat(id))
         .then(res => res.json())
         .then(data => {
             const container = document.getElementById('chat-box-' + id);
-            container.innerHTML = ''; 
-            
-            if(!data.mensajes || data.mensajes.length === 0) {
-                container.innerHTML = '<p class="text-center text-xs text-gray-400 italic">No hay mensajes.</p>';
+            const mensajes = data.mensajes || [];
+            const ultimo = mensajes.length ? mensajes[mensajes.length - 1].id : 0;
+            if (ultimoMensaje[id] === ultimo) return;   // sin cambios: no se redibuja ni se mueve el scroll
+            const llegoAjeno = ultimoMensaje[id] !== null && mensajes.length && !mensajes[mensajes.length - 1].es_mio;
+            ultimoMensaje[id] = ultimo;
+
+            container.replaceChildren();
+            if (!mensajes.length) {
+                const vacio = document.createElement('p');
+                vacio.className = 'text-center text-xs text-gray-400 italic';
+                vacio.textContent = 'No hay mensajes.';
+                container.append(vacio);
                 return;
             }
-            
-            data.mensajes.forEach(msg => {
-                const alignClass = msg.es_mio ? 'border-emerald-200 ml-8' : 'border-gray-200 mr-8';
-                container.innerHTML += `
-                    <div class="bg-white p-3 rounded shadow-sm border text-sm ${alignClass}">
-                        <span class="font-bold text-xs text-gray-500 block mb-1">
-                            <i class="fa-solid fa-user-circle"></i> ${msg.usuario} - ${msg.fecha}
-                        </span>
-                        <p class="text-gray-800">${msg.texto}</p>
-                    </div>`;
-            });
-            container.scrollTop = container.scrollHeight; 
+            mensajes.forEach(msg => container.append(nodoMensaje(msg)));
+            container.scrollTop = container.scrollHeight;
+            if (llegoAjeno) marcarLeido(id);   // el chat está abierto: lo nuevo ya se está leyendo
         });
     }
 
     function enviarMensaje(event, id) {
         event.preventDefault();
         const input = document.getElementById('input-msg-' + id);
-        const mensaje = input.value;
-        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+        const error = document.getElementById('chat-error-' + id);
+        const mensaje = input.value.trim();
+        if (!mensaje) return;
 
         const formData = new FormData();
         formData.append('mensaje', mensaje);
-        formData.append('csrfmiddlewaretoken', csrfToken);
+        formData.append('lado', 'patologia');
+        formData.append('csrfmiddlewaretoken', csrf());
 
-        const url = "{% url 'api_chat_examen' 0 %}".replace('0', id);
-        fetch(url, { method: 'POST', body: formData })
-        .then(() => {
+        fetch(urlChat(id), { method: 'POST', body: formData })
+        .then(res => res.json().then(data => ({ ok: res.ok, data })))
+        .then(({ ok, data }) => {
+            if (!ok) {
+                error.textContent = data.error || 'No se pudo enviar el mensaje.';
+                error.classList.remove('hidden');
+                return;
+            }
+            error.classList.add('hidden');
             input.value = '';
             cargarMensajes(id);
+        })
+        .catch(() => {
+            error.textContent = 'Sin conexión con el servidor. El mensaje no se envió.';
+            error.classList.remove('hidden');
         });
     }
 </script>
-{% endblock %}
+{% endblock %}

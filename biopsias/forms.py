@@ -1,44 +1,55 @@
 from django import forms
-from .models import Examen, Laboratorio, Medico, PlantillaPatologo
+from .models import OrdenClinica, Laboratorio, Medico, PlantillaPatologo
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 from itertools import cycle
 
-class ExamenForm(forms.ModelForm):
-    # --- Campos para la Ficha Clínica del Paciente (Todos Obligatorios) ---
+class OrdenClinicaForm(forms.ModelForm):
+    # --- Campos para la Ficha Clínica del Paciente (Todos Obligatorios excepto Nombre Social) ---
     rut = forms.CharField(max_length=20, label='RUT del Paciente', widget=forms.TextInput(attrs={'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}))
     nombre_completo = forms.CharField(max_length=255, label='Nombre Completo', widget=forms.TextInput(attrs={'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}))
-    fecha_nacimiento = forms.DateField(label='Fecha de Nacimiento', widget=forms.DateInput(attrs={'type': 'date', 'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}))
+    
+    # 👇 INTEGRACIÓN NOMBRE SOCIAL (Circular 21 Minsal)
+    paciente_nombre_social = forms.CharField(max_length=150, required=False, label="Nombre Social (Circular 21 - Opcional)", widget=forms.TextInput(attrs={'placeholder': 'Ej: Juana Pérez', 'id': 'id_paciente_nombre_social', 'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}))
+    
+    fecha_nacimiento = forms.DateField(label='Fecha de Nacimiento', widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date', 'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}))
     sexo = forms.ChoiceField(choices=[('', 'Seleccione...'), ('M', 'Masculino'), ('F', 'Femenino'), ('O', 'Otro')], widget=forms.Select(attrs={'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}))
     telefono = forms.CharField(max_length=20, label='Teléfono', widget=forms.TextInput(attrs={'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}))
     email = forms.EmailField(label='Correo Electrónico', widget=forms.EmailInput(attrs={'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}))
 
     field_order = [
-        'rut', 'nombre_completo', 'fecha_nacimiento', 'sexo', 'telefono', 'email',
+        'rut', 'nombre_completo', 'paciente_nombre_social', 'fecha_nacimiento', 'sexo', 'telefono', 'email',
         'tipo_examen', 'medico_solicitante', 'laboratorio', 
         'fecha_toma', 'fecha_recepcion', 'cantidad_muestras', 'numero_fragmentos'
     ]
 
     class Meta:
-        model = Examen
+        model = OrdenClinica
         fields = [
             'tipo_examen', 'medico_solicitante', 'laboratorio', 
             'fecha_toma', 'fecha_recepcion', 'cantidad_muestras', 'numero_fragmentos'
         ]
         widgets = {
-            'fecha_toma': forms.DateInput(attrs={'type': 'date', 'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}),
-            'fecha_recepcion': forms.DateInput(attrs={'type': 'date', 'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}),
+            'fecha_toma': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date', 'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}),
+            'fecha_recepcion': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date', 'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}),
             'tipo_examen': forms.Select(attrs={'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}),
             'medico_solicitante': forms.Select(attrs={'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}),
             'laboratorio': forms.Select(attrs={'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}),
-            'cantidad_muestras': forms.NumberInput(attrs={'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}),
-            'numero_fragmentos': forms.NumberInput(attrs={'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica'}),
+            'cantidad_muestras': forms.NumberInput(attrs={'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica', 'min': '1'}),
+            'numero_fragmentos': forms.NumberInput(attrs={'class': 'w-full px-3 py-2 border border-gray-300 rounded focus:ring-clinica', 'min': '1'}),
         }
 
-    # NUEVO: Lógica de purificación anti-espagueti para el RUT
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Límites para el selector de fecha del navegador; la regla se vuelve a validar en el servidor
+        hoy = timezone.localdate().isoformat()
+        self.fields['fecha_toma'].widget.attrs['max'] = hoy
+        self.fields['fecha_recepcion'].widget.attrs['max'] = hoy
+
+    # Lógica de purificación anti-espagueti para el RUT
     def clean_rut(self):
         rut = self.cleaned_data.get('rut', '')
         
-        # 1. Limpiamos puntos y guiones para hacer el cálculo
         rut_limpio = rut.replace('.', '').replace('-', '').upper()
 
         if not rut_limpio or len(rut_limpio) < 2:
@@ -50,7 +61,6 @@ class ExamenForm(forms.ModelForm):
         if not cuerpo.isdigit():
             raise ValidationError("El cuerpo del RUT debe ser numérico.")
 
-        # 2. Algoritmo Módulo 11
         reverso = map(int, reversed(cuerpo))
         factores = cycle(range(2, 8))
         suma = sum(d * f for d, f in zip(reverso, factores))
@@ -63,11 +73,10 @@ class ExamenForm(forms.ModelForm):
         else:
             dv_calculado = str(modulo)
 
-        # 3. Verificamos si coinciden
         if dv_ingresado != dv_calculado:
             raise ValidationError("El RUT ingresado no es válido (Dígito Verificador incorrecto).")
 
-        return rut # Si la matemática cuadra, lo dejamos pasar
+        return rut 
 
 class PlantillaPatologoForm(forms.ModelForm):
     class Meta:

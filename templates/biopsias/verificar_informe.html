@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+
+{% block title %}Verificar Informe - Biogest{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto space-y-6">
+    <div class="bg-white p-6 rounded-lg shadow-md border-t-4 border-clinica space-y-5">
+        <div>
+            <h2 class="text-xl font-bold text-gray-800 flex items-center gap-2">
+                <i class="fa-solid fa-shield-halved text-patologia"></i> Verificar un informe emitido
+            </h2>
+            <p class="text-sm text-gray-500 mt-1">Comprueba que el PDF es exactamente el que emitió Biogest, sin ninguna modificación posterior.</p>
+        </div>
+
+        <form method="post" enctype="multipart/form-data" class="space-y-2">
+            {% csrf_token %}
+            <label class="block text-sm font-bold text-gray-700">Opción 1: subir el PDF</label>
+            <div class="flex gap-3">
+                <input type="file" name="archivo" accept="application/pdf" required class="flex-1 text-sm">
+                <button type="submit" class="bg-clinica text-white font-bold px-4 py-2 rounded-md text-sm">Verificar archivo</button>
+            </div>
+        </form>
+
+        <form method="get" class="space-y-2">
+            <label class="block text-sm font-bold text-gray-700">Opción 2: código de verificación impreso en el informe</label>
+            <div class="flex gap-3">
+                <input type="text" name="codigo" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required
+                       class="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm font-mono">
+                <button type="submit" class="bg-clinica text-white font-bold px-4 py-2 rounded-md text-sm">Consultar</button>
+            </div>
+        </form>
+    </div>
+
+    {% if resultado %}
+    <div class="p-6 rounded-lg shadow-md border {% if resultado.valido %}bg-emerald-50 border-emerald-300{% else %}bg-red-50 border-red-300{% endif %}">
+        {% if resultado.valido %}
+            <h3 class="text-lg font-bold text-emerald-800 flex items-center gap-2"><i class="fa-solid fa-circle-check"></i> Informe auténtico e íntegro</h3>
+        {% elif resultado.informe %}
+            <h3 class="text-lg font-bold text-red-800 flex items-center gap-2"><i class="fa-solid fa-triangle-exclamation"></i> El archivo guardado no coincide con su huella</h3>
+            <p class="text-sm text-red-700 mt-1">Constituye un incidente de seguridad: debe reportarse (Ley 21.663).</p>
+        {% else %}
+            <h3 class="text-lg font-bold text-red-800 flex items-center gap-2"><i class="fa-solid fa-circle-xmark"></i> No corresponde a ningún informe emitido</h3>
+            <p class="text-sm text-red-700 mt-1">El documento fue modificado después de su emisión o no fue generado por Biogest.</p>
+        {% endif %}
+
+        {% if resultado.informe %}
+        <dl class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            <div><dt class="text-xs font-bold text-gray-500 uppercase">Orden</dt><dd class="font-mono">{{ resultado.informe.orden.numero_correlativo }}</dd></div>
+            <div><dt class="text-xs font-bold text-gray-500 uppercase">Versión</dt><dd>{{ resultado.informe.version }}{% if resultado.informe and not resultado.es_vigente %} (reemplazada por una versión posterior){% endif %}</dd></div>
+            <div><dt class="text-xs font-bold text-gray-500 uppercase">Emitido</dt><dd>{{ resultado.informe.fecha_emision|date:"d/m/Y H:i:s" }}</dd></div>
+            <div><dt class="text-xs font-bold text-gray-500 uppercase">Patólogo</dt><dd>{{ resultado.informe.emitido_por.get_full_name|default:resultado.informe.emitido_por.username }}</dd></div>
+            <div class="sm:col-span-2"><dt class="text-xs font-bold text-gray-500 uppercase">SHA-256 registrado</dt><dd class="font-mono text-xs break-all">{{ resultado.informe.hash_sha256 }}</dd></div>
+        </dl>
+        {% endif %}
+        {% if resultado.huella %}
+        <p class="mt-3 text-xs text-gray-500">SHA-256 calculado ahora: <span class="font-mono break-all">{{ resultado.huella }}</span></p>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

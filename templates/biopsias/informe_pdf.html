@@ -3,10 +3,15 @@
 <head>
     <meta charset="utf-8">
     <title>Informe Histopatológico - {{ muestra.numero_correlativo }}</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
     <style>
+        @page { size: letter; margin: 0; }
+        .borrador-marca {
+            position: fixed; top: 40%; left: 0; right: 0; text-align: center;
+            font-size: 90px; font-weight: 900; color: rgba(220, 38, 38, 0.12);
+            transform: rotate(-30deg); pointer-events: none; z-index: 50;
+        }
         * {
             box-sizing: border-box;
             -webkit-print-color-adjust: exact !important;
@@ -61,7 +66,6 @@
             background-color: #ffffff;
             width: 215.9mm;
             min-height: 279.4mm;
-            /* Se elimina height fijo para permitir crecimiento multipágina */
             margin: 0 auto;
             padding: 18mm 18mm 15mm 18mm;
             box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
@@ -229,8 +233,8 @@
             font-size: 12px;
             line-height: 1.6;
             color: #0f172a;
-            white-space: pre-wrap; /* Permite saltos de línea y ajusta espacios */
-            word-wrap: break-word; /* Evita que las palabras se salgan del borde */
+            white-space: pre-wrap; 
+            word-wrap: break-word; 
             overflow-wrap: break-word;
             box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.02);
         }
@@ -323,13 +327,12 @@
 </head>
 <body>
 
+    {% if not modo_pdf %}
     <div class="no-print-bar">
-        <span id="loading-msg"><i class="fa-solid fa-spinner fa-spin mr-2"></i> Generando documento tamaño Carta...</span>
-        <button onclick="descargarPDFManualmente()" class="btn-descargar">
-            <i class="fa-solid fa-file-arrow-down"></i> Descargar PDF
-        </button>
+        <span><i class="fa-solid fa-triangle-exclamation mr-2"></i> Vista previa sin validez. El informe oficial se genera en el servidor al finalizar el diagnóstico con el PIN de firma.</span>
     </div>
-
+    <div class="borrador-marca">BORRADOR</div>
+    {% endif %}
     <div id="informe-contenido">
         
         <div>
@@ -358,7 +361,13 @@
                 <tr>
                     <td>
                         <span class="data-label">Paciente</span>
-                        <span class="data-value">{{ muestra.paciente.nombre_completo }}</span>
+                        <!-- 👇 INTEGRACIÓN DEL NOMBRE SOCIAL (Circular N° 21) 👇 -->
+                        {% if muestra.paciente.nombre_social %}
+                            <span class="data-value" style="color: #059669; font-weight: 800;">{{ muestra.paciente.nombre_social }}</span>
+                            <span style="display: block; font-size: 9px; color: #64748b; font-weight: 600; margin-top: 2px;">(Legal: {{ muestra.paciente.nombre_completo }})</span>
+                        {% else %}
+                            <span class="data-value">{{ muestra.paciente.nombre_completo }}</span>
+                        {% endif %}
                     </td>
                     <td>
                         <span class="data-label">RUT / Identificación</span>
@@ -382,7 +391,14 @@
                     </td>
                     <td>
                         <span class="data-label">Fecha Emisión Informe</span>
-                        <span class="data-value">{{ muestra.fecha_entrega|date:"d/m/Y"|default:muestra.updated_at|date:"d/m/Y" }}</span>
+                        <!-- 👇 SEGURIDAD EN EL CÁLCULO DE LA FECHA 👇 -->
+                        <span class="data-value">
+                            {% if muestra.fecha_entrega %}
+                                {{ muestra.fecha_entrega|date:"d/m/Y" }}
+                            {% else %}
+                                {{ muestra.updated_at|date:"d/m/Y" }}
+                            {% endif %}
+                        </span>
                     </td>
                 </tr>
             </table>
@@ -408,13 +424,20 @@
         <div class="footer-legal">
             <div class="verification-box">
                 <strong><i class="fa-solid fa-shield-halved"></i> AUTENTICIDAD Y VERIFICACIÓN DIGITAL</strong>
-                <div class="hash-code">HASH SHA-256: {{ hash_verificacion }}</div>
-                <div style="margin-top: 3px; font-size: 7.5px;">Documento clínico emitido por Biogest Trazabilidad conforme a la legislación sanitaria vigente.</div>
+                {% if informe %}
+                <div class="hash-code">CÓDIGO DE VERIFICACIÓN: {{ informe.codigo_verificacion }}</div>
+                <div style="margin-top: 3px; font-size: 7.5px;">Versión {{ informe.version }} · Emitido el {{ informe.fecha_emision|date:"d/m/Y H:i" }}. Verifique este documento en Biogest, opción «Verificar informe»: la huella SHA-256 del archivo debe coincidir con la registrada al emitirlo.</div>
+                {% else %}
+                <div class="hash-code">BORRADOR · SIN VALIDEZ CLÍNICA</div>
+                {% endif %}
             </div>
-
             <div class="signature-box">
                 {% if muestra.patologo and muestra.patologo.firma %}
+                    {% if modo_pdf and firma_uri %}
+                    <img src="{{ firma_uri }}" alt="Firma Patólogo" class="signature-image" />
+                    {% else %}
                     <img src="{{ muestra.patologo.firma.url }}" alt="Firma Patólogo" class="signature-image" />
+                    {% endif %}
                 {% else %}
                     <div style="height: 55px;"></div>
                 {% endif %}
@@ -428,35 +451,5 @@
 
     </div>
 
-    <script>
-        function generarPDF() {
-            const elemento = document.getElementById('informe-contenido');
-            const opciones = {
-                margin:       [0, 0, 0, 0],
-                filename:     'Informe_Biopsia_{{ muestra.numero_correlativo }}.pdf',
-                image:        { type: 'jpeg', quality: 0.98 },
-                html2canvas:  { scale: 2, useCORS: true, logging: false },
-                jsPDF:        { unit: 'in', format: 'letter', orientation: 'portrait' },
-                pagebreak:    { mode: ['css', 'legacy'] } // Ayuda a html2pdf a respetar los page-breaks de CSS
-            };
-
-            return html2pdf().set(opciones).from(elemento).save();
-        }
-
-        function descargarPDFManualmente() {
-            document.getElementById('loading-msg').innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i> Procesando descarga...';
-            generarPDF().then(function() {
-                document.getElementById('loading-msg').innerHTML = '<i class="fa-solid fa-circle-check text-emerald-400 mr-2"></i> PDF descargado con éxito.';
-            });
-        }
-
-        document.addEventListener("DOMContentLoaded", function() {
-            setTimeout(function() {
-                generarPDF().then(function() {
-                    document.getElementById('loading-msg').innerHTML = '<i class="fa-solid fa-circle-check text-emerald-400 mr-2"></i> Informe descargado. Puede cerrar esta ventana.';
-                });
-            }, 600);
-        });
-    </script>
 </body>
-</html>
+</html>

@@ -1,0 +1,6 @@
+/* Archivo de entrada de Tailwind. La hoja que usa el sitio es biogest.css,
+   generada a partir de este archivo con "npm run css". No editar biogest.css
+   a mano: cada compilación lo reemplaza. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

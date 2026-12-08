@@ -2,99 +2,89 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <title>Etiqueta Frasco - {{ muestra.numero_correlativo }}</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <title>Etiquetas - {{ orden.numero_correlativo }}</title>
     <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Arial, sans-serif; }
-        body { display: flex; justify-content: center; align-items: center; min-height: 100vh; background-color: #f1f5f9; padding: 10px; }
-        .label-card {
-            width: 75mm;
-            height: 48mm;
-            background-color: #ffffff;
-            border: 2px dashed #0f172a;
-            border-radius: 6px;
-            padding: 8px;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+        /* El tamaño real de la etiqueta se define en --w y --h (mm). Todo lo demás se calcula a partir de ellos,
+           así el QR ocupa el máximo espacio disponible en cualquier rollo. */
+        :root {
+            --w: {{ ancho_mm }}mm;
+            --h: {{ alto_mm }}mm;
+            --margen: 2mm;
+            --qr: min(calc(var(--h) - 2 * var(--margen)), calc(var(--w) * 0.5));
+            /* Base tipográfica: depende del alto y del ancho que queda para el texto */
+            --base: min(var(--h), calc(var(--w) * 0.55));
+            /* Ancho que queda para el texto al lado del QR */
+            --texto: calc(var(--w) - var(--qr) - 2 * var(--margen) - 1.5mm);
         }
-        .header-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            border-bottom: 1.5px solid #0f172a;
-            padding-bottom: 4px;
-        }
-        .brand-title { font-size: 10px; font-weight: 900; text-transform: uppercase; color: #064e3b; letter-spacing: 0.5px; }
-        .date-badge { font-size: 8px; font-weight: 700; color: #475569; }
-        
-        .body-row {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin: 4px 0;
-        }
-        .info-col { flex: 1; min-width: 0; }
-        .correlativo { font-size: 15px; font-weight: 900; color: #0f172a; line-height: 1.1; margin-bottom: 3px; }
-        .data-line { font-size: 9px; color: #1e293b; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .data-line strong { font-weight: 800; color: #0f172a; }
-        
-        .qr-col { width: 38mm; height: 38mm; display: flex; justify-content: center; align-items: center; }
-        .qr-col img { width: 100%; height: 100%; object-fit: contain; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: Arial, Helvetica, sans-serif; }
+        body { background: #e2e8f0; padding: 16px; }
 
-        .footer-row {
-            border-top: 1px solid #cbd5e1;
-            padding-top: 3px;
-            text-align: center;
-            font-size: 7.5px;
-            font-weight: 800;
-            color: #064e3b;
-            text-transform: uppercase;
+
+        .hojas { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+
+        .etiqueta {
+            width: var(--w);
+            height: var(--h);
+            padding: var(--margen);
+            background: #fff;
+            color: #000;
+            display: flex;
+            align-items: center;
+            gap: 1.5mm;
+            overflow: hidden;
+            outline: 1px dashed #64748b;
         }
+        .qr { width: var(--qr); height: var(--qr); flex-shrink: 0; }
+        .qr svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges; }
+        .qr svg path { fill: #000; }
+
+        .datos { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--h) * 0.02); }
+        .marca { font-size: clamp(1.6mm, calc(var(--base) * 0.06), 2.4mm); font-weight: 700; text-transform: uppercase; white-space: nowrap; }
+        .codigo { font-size: clamp(2.2mm, min(calc(var(--base) * 0.12), calc(var(--texto) / 8.2)), 4.6mm); font-weight: 900; line-height: 1.05; white-space: nowrap; }
+        .linea {
+            font-size: clamp(1.9mm, min(calc(var(--base) * 0.075), calc(var(--texto) / 9)), 3.2mm); line-height: 1.15;
+            /* Hasta dos renglones por dato, para que el examen y el RUT no queden cortados */
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word;
+        }
+        .linea b { font-weight: 800; }
+        .nw { white-space: nowrap; }
+        .pie { font-size: clamp(1.5mm, calc(var(--base) * 0.055), 2.2mm); font-weight: 700; text-transform: uppercase; }
+        /* En etiquetas bajas se omite la marca y el pie para no achicar el QR ni los datos */
+        .etiqueta.baja .marca, .etiqueta.baja .pie { display: none; }
 
         @media print {
             body { background: none; padding: 0; }
-            .label-card { border: 1px solid #000; box-shadow: none; page-break-inside: avoid; }
+            .hojas { display: block; }
+            .etiqueta { outline: none; margin: 0 auto; break-after: page; page-break-after: always; }
+            .etiqueta:last-child { break-after: auto; page-break-after: auto; }
         }
     </style>
+    <!-- Sin tamaño de hoja fijo: se usa el papel elegido en la impresora (por ejemplo el rollo de 58 u 80 mm),
+         siempre en vertical. Con margen cero Chrome tampoco agrega encabezado ni pie de página. -->
+    <style>@page { margin: 0; }</style>
 </head>
 <body>
-    <div class="label-card">
-        <div class="header-row">
-            <span class="brand-title">Biogest Trazabilidad</span>
-            <span class="date-badge">{{ muestra.fecha_recepcion|date:"d/m/Y" }}</span>
-        </div>
-        <div class="body-row">
-            <div class="info-col">
-                <div class="correlativo">{{ muestra.numero_correlativo }}</div>
-                <div class="data-line"><strong>Pac:</strong> {{ muestra.paciente.nombre_completo }}</div>
-                <div class="data-line"><strong>RUT:</strong> {{ muestra.paciente.rut }}</div>
-                <div class="data-line"><strong>Exa:</strong> {{ muestra.tipo_examen.nombre }}</div>
+    <div class="hojas">
+        {% for etiqueta in etiquetas %}
+        {% with m=etiqueta.muestra %}
+        <div class="etiqueta{% if alto_mm < 35 %} baja{% endif %}">
+            <div class="qr">{{ etiqueta.qr|safe }}</div>
+            <div class="datos">
+                <div class="marca">Biogest · {{ orden.fecha_recepcion|date:"d/m/Y" }}</div>
+                <div class="codigo">{{ m.codigo }}</div>
+                <div class="linea"><b>Frasco</b> {{ m.numero }} de {{ orden.cantidad_muestras }}</div>
+                <div class="linea"><b>Exa:</b> {{ orden.tipo_examen.nombre }}</div>
+                <div class="linea"><b>Id:</b> {{ iniciales }} <span class="nw">{{ rut_visible }}</span></div>
+                <div class="pie">Uso exclusivo laboratorio</div>
             </div>
-            <div class="qr-col" id="qr-container"></div>
         </div>
-        <div class="footer-row">
-            Muestra Histopatológica - Uso Exclusivo Laboratorio
-        </div>
+        {% endwith %}
+        {% endfor %}
     </div>
 
     <script>
-        // Generar el QR
-        new QRCode(document.getElementById("qr-container"), {
-            text: "{{ muestra.numero_correlativo }}",
-            width: 140,
-            height: 140,
-            colorDark: "#000000",
-            colorLight: "#ffffff",
-            correctLevel: QRCode.CorrectLevel.H
-        });
-
-        // Imprimir automáticamente y cerrar ventana
-        setTimeout(() => {
-            window.print();
-            window.close();
-        }, 500);
+        // Imprime al abrir; el QR ya viene generado desde el servidor
+        window.addEventListener('load', () => setTimeout(() => window.print(), 300));
     </script>
 </body>
 </html>

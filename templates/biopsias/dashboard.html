@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load biogest_extras %}
 
 {% block title %}Dashboard Principal - Biogest{% endblock %}
 
@@ -20,8 +21,10 @@
         </a>
     </div>
 
+    {# Token CSRF para las llamadas del chat #}
+    <form id="csrf-chat" class="hidden">{% csrf_token %}</form>
+
     <div id="contenedor-actualizable" class="space-y-6">
-        <div id="contenedor-actualizable" class="space-y-6"></div>
         {% if cantidad_atrasadas > 0 %}
         <div class="bg-gradient-to-r from-amber-100 to-amber-50 border-l-4 border-amber-500 p-4 sm:p-5 rounded-xl shadow-sm flex items-start sm:items-center justify-between gap-4 animate-fade-in-down">
             <div class="flex items-start sm:items-center gap-4">
@@ -79,8 +82,8 @@
                         <tr class="hover:bg-red-50/60 transition-colors">
                             <td class="p-3.5 sm:p-4 font-black text-slate-900 font-mono">{{ muestra.numero_correlativo }}</td>
                             <td class="p-3.5 sm:p-4">
-                                <span class="font-bold text-slate-800 block">{{ muestra.paciente.nombre_completo }}</span>
-                                <span class="text-[11px] text-slate-500 font-semibold">{{ muestra.paciente.rut }}</span>
+                                <span class="font-bold text-slate-800 block">{{ muestra.paciente.nombre_preferente }}</span>
+                                <span class="text-[11px] text-slate-500 font-semibold font-mono">{{ muestra.paciente.rut|rut_mask }}</span>
                             </td>
                             <td class="p-3.5 sm:p-4">
                                 <span class="font-semibold text-slate-700 block">{{ muestra.tipo_examen.nombre }}</span>
@@ -102,7 +105,7 @@
                                     <a href="{% url 'detalle_muestra' muestra.id %}" class="w-8 h-8 rounded-lg bg-white border border-red-200 text-red-600 hover:bg-red-600 hover:text-white transition-all shadow-sm flex items-center justify-center" title="Ver Expediente">
                                         <i class="fa-solid fa-eye text-xs"></i>
                                     </a>
-                                    <button onclick="abrirModalChat('critico-{{ muestra.id }}', '{% url 'api_chat_examen' muestra.id %}')" class="w-8 h-8 rounded-lg bg-white border border-red-200 transition-all shadow-sm flex items-center justify-center {% if muestra.alerta_chat_laboratorio %}bg-red-500 text-white animate-pulse{% else %}text-red-600 hover:bg-red-600 hover:text-white{% endif %}" title="Chat Interno">
+                                    <button type="button" id="btn-chat-critico-{{ muestra.id }}" onclick="abrirModalChat('critico-{{ muestra.id }}', '{% url 'api_chat_examen' muestra.id %}')" class="w-8 h-8 rounded-lg bg-white border border-red-200 transition-all shadow-sm flex items-center justify-center {% if muestra.alerta_chat_laboratorio %}bg-red-500 text-white animate-pulse{% else %}text-red-600 hover:bg-red-600 hover:text-white{% endif %}" title="Chat Interno">
                                         <i class="fa-solid fa-comments text-xs"></i>
                                     </button>
                                     <a href="{% url 'etiqueta_qr' muestra.id %}" target="_blank" class="w-8 h-8 rounded-lg bg-white border border-red-200 text-red-600 hover:bg-red-600 hover:text-white transition-all shadow-sm flex items-center justify-center" title="Imprimir QR">
@@ -117,37 +120,10 @@
                             </td>
                         </tr>
 
-                        <div id="chat-modal-critico-{{ muestra.id }}" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
-                            <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full flex flex-col max-h-[80vh] border border-slate-200 overflow-hidden">
-                                <div class="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
-                                    <h3 class="font-bold text-slate-800 flex items-center gap-2"><i class="fa-solid fa-comments text-emerald-600"></i> Chat: {{ muestra.numero_correlativo }}</h3>
-                                    <div class="flex gap-2 items-center">
-                                        {% if muestra.alerta_chat_laboratorio %}
-                                        <form method="POST" action="{% url 'dashboard' %}">
-                                            {% csrf_token %}
-                                            <input type="hidden" name="action" value="marcar_leido">
-                                            <input type="hidden" name="examen_id" value="{{ muestra.id }}">
-                                            <button type="submit" class="text-[10px] bg-emerald-100 text-emerald-700 hover:bg-emerald-200 px-2.5 py-1.5 rounded-lg font-bold transition-colors">Marcar Leído</button>
-                                        </form>
-                                        {% endif %}
-                                        <button onclick="cerrarModalChat('critico-{{ muestra.id }}')" class="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-200 hover:bg-red-100 text-slate-600 hover:text-red-600 transition-colors"><i class="fa-solid fa-xmark text-lg"></i></button>
-                                    </div>
-                                </div>
-                                <div id="chat-box-critico-{{ muestra.id }}" class="p-4 overflow-y-auto flex-1 space-y-3 bg-white"></div>
-                                {% if muestra.estado != 'Finalizado' %}
-                                <div class="p-4 border-t border-slate-100 bg-slate-50">
-                                    <form onsubmit="enviarMensaje(event, 'critico-{{ muestra.id }}')" class="flex gap-2">
-                                        {% csrf_token %}
-                                        <input type="text" id="input-msg-critico-{{ muestra.id }}" required placeholder="Escribir al patólogo..." class="w-full text-sm px-4 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 focus:outline-none">
-                                        <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold w-12 rounded-xl flex items-center justify-center shadow-sm"><i class="fa-solid fa-paper-plane"></i></button>
-                                    </form>
-                                </div>
-                                {% endif %}
-                            </div>
-                        </div>
                         {% endfor %}
                     </tbody>
                 </table>
+                {% for muestra in examenes_criticos %}{% include 'biopsias/_chat_modal_laboratorio.html' with pref='critico' %}{% endfor %}
             </div>
         </div>
         {% endif %}
@@ -186,8 +162,8 @@
                         <tr class="hover:bg-slate-50/80 transition-colors">
                             <td class="p-3.5 sm:p-4 font-black text-slate-800 font-mono">{{ muestra.numero_correlativo }}</td>
                             <td class="p-3.5 sm:p-4">
-                                <span class="font-bold text-slate-900 block">{{ muestra.paciente.nombre_completo }}</span>
-                                <span class="text-[11px] text-slate-500 font-medium">{{ muestra.paciente.rut }}</span>
+                                <span class="font-bold text-slate-900 block">{{ muestra.paciente.nombre_preferente }}</span>
+                                <span class="text-[11px] text-slate-500 font-medium font-mono">{{ muestra.paciente.rut|rut_mask }}</span>
                             </td>
                             <td class="p-3.5 sm:p-4">
                                 <span class="font-semibold text-slate-700 block">{{ muestra.tipo_examen.nombre }}</span>
@@ -209,7 +185,7 @@
                                     <a href="{% url 'detalle_muestra' muestra.id %}" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-emerald-700 text-slate-600 hover:text-white transition-all shadow-sm flex items-center justify-center" title="Ver Expediente">
                                         <i class="fa-solid fa-eye text-xs"></i>
                                     </a>
-                                    <button onclick="abrirModalChat('gen-{{ muestra.id }}', '{% url 'api_chat_examen' muestra.id %}')" class="w-8 h-8 rounded-lg transition-all shadow-sm flex items-center justify-center {% if muestra.alerta_chat_laboratorio %}bg-red-500 text-white animate-pulse{% else %}bg-slate-100 hover:bg-blue-600 text-slate-600 hover:text-white{% endif %}" title="Chat Interno">
+                                    <button type="button" id="btn-chat-gen-{{ muestra.id }}" onclick="abrirModalChat('gen-{{ muestra.id }}', '{% url 'api_chat_examen' muestra.id %}')" class="w-8 h-8 rounded-lg transition-all shadow-sm flex items-center justify-center {% if muestra.alerta_chat_laboratorio %}bg-red-500 text-white animate-pulse{% else %}bg-slate-100 hover:bg-blue-600 text-slate-600 hover:text-white{% endif %}" title="Chat Interno">
                                         <i class="fa-solid fa-comments text-xs"></i>
                                     </button>
                                     <a href="{% url 'etiqueta_qr' muestra.id %}" target="_blank" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-amber-500 text-slate-600 hover:text-white transition-all shadow-sm flex items-center justify-center" title="Imprimir QR">
@@ -224,34 +200,6 @@
                             </td>
                         </tr>
 
-                        <div id="chat-modal-gen-{{ muestra.id }}" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
-                            <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full flex flex-col max-h-[80vh] border border-slate-200 overflow-hidden">
-                                <div class="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
-                                    <h3 class="font-bold text-slate-800 flex items-center gap-2"><i class="fa-solid fa-comments text-emerald-600"></i> Chat: {{ muestra.numero_correlativo }}</h3>
-                                    <div class="flex gap-2 items-center">
-                                        {% if muestra.alerta_chat_laboratorio %}
-                                        <form method="POST" action="{% url 'dashboard' %}">
-                                            {% csrf_token %}
-                                            <input type="hidden" name="action" value="marcar_leido">
-                                            <input type="hidden" name="examen_id" value="{{ muestra.id }}">
-                                            <button type="submit" class="text-[10px] bg-emerald-100 text-emerald-700 hover:bg-emerald-200 px-2.5 py-1.5 rounded-lg font-bold transition-colors">Marcar Leído</button>
-                                        </form>
-                                        {% endif %}
-                                        <button onclick="cerrarModalChat('gen-{{ muestra.id }}')" class="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-200 hover:bg-red-100 text-slate-600 hover:text-red-600 transition-colors"><i class="fa-solid fa-xmark text-lg"></i></button>
-                                    </div>
-                                </div>
-                                <div id="chat-box-gen-{{ muestra.id }}" class="p-4 overflow-y-auto flex-1 space-y-3 bg-white"></div>
-                                {% if muestra.estado != 'Finalizado' %}
-                                <div class="p-4 border-t border-slate-100 bg-slate-50">
-                                    <form onsubmit="enviarMensaje(event, 'gen-{{ muestra.id }}')" class="flex gap-2">
-                                        {% csrf_token %}
-                                        <input type="text" id="input-msg-gen-{{ muestra.id }}" required placeholder="Escribir al patólogo..." class="w-full text-sm px-4 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 focus:outline-none">
-                                        <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold w-12 rounded-xl flex items-center justify-center shadow-sm"><i class="fa-solid fa-paper-plane"></i></button>
-                                    </form>
-                                </div>
-                                {% endif %}
-                            </div>
-                        </div>
                         {% empty %}
                         <tr>
                             <td colspan="5" class="p-10 text-center text-slate-400">
@@ -264,6 +212,7 @@
                         {% endfor %}
                     </tbody>
                 </table>
+                {% for muestra in page_obj %}{% include 'biopsias/_chat_modal_laboratorio.html' with pref='gen' %}{% endfor %}
             </div>
 
             {% if page_obj.has_other_pages %}
@@ -286,46 +235,82 @@
 </div>
 
 <script>
-    let chatAbierto = false;
+    const csrf = () => document.querySelector('#csrf-chat [name=csrfmiddlewaretoken]').value;
     let chatIntervals = {};
-    let urlsChats = {}; // Para guardar la URL de la API de cada modal
+    let urlsChats = {};      // URL de la API de cada modal
+    let ultimoMensaje = {};
 
-    // 1. AUTO-ACTUALIZAR TABLA (AJAX Polling seguro sin recargar la página entera)
-    setInterval(() => {
-        // Solo actualiza si no hay ningún modal de chat abierto
-        if (!chatAbierto) {
-            fetch(window.location.href)
-            .then(res => res.text())
-            .then(html => {
-                const doc = new DOMParser().parseFromString(html, 'text/html');
-                const nuevo = doc.getElementById('contenedor-actualizable');
-                const actual = document.getElementById('contenedor-actualizable');
-                if(nuevo && actual) {
-                    actual.innerHTML = nuevo.innerHTML;
-                }
-            }).catch(err => console.log('Silencio: Error de actualización de panel'));
-        }
-    }, 5000);
-
-    // 2. LÓGICA DEL CHAT EN VIVO
-    function abrirModalChat(modalId, apiUrl) { 
-        chatAbierto = true;
-        urlsChats[modalId] = apiUrl; 
-        const modal = document.getElementById('chat-modal-' + modalId);
-        if(modal) {
-            modal.classList.replace('hidden', 'flex'); 
-            cargarMensajes(modalId);
-            chatIntervals[modalId] = setInterval(() => cargarMensajes(modalId), 2000);
-        }
+    function hayChatAbierto() {
+        return document.querySelector('.chat-modal.flex') !== null;
     }
 
-    function cerrarModalChat(modalId) { 
-        chatAbierto = false;
+    // 1. Auto-actualización del panel cada 5 s, salvo con un chat abierto
+    setInterval(() => {
+        if (hayChatAbierto()) return;
+        fetch(window.location.href)
+        .then(res => res.text())
+        .then(html => {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const nuevo = doc.getElementById('contenedor-actualizable');
+            const actual = document.getElementById('contenedor-actualizable');
+            if (nuevo && actual && !hayChatAbierto()) actual.innerHTML = nuevo.innerHTML;
+        }).catch(() => console.log('Silencio: error de actualización del panel'));
+    }, 5000);
+
+    // 2. Chat en vivo con patología
+    function abrirModalChat(modalId, apiUrl) {
+        urlsChats[modalId] = apiUrl;
         const modal = document.getElementById('chat-modal-' + modalId);
-        if(modal) {
-            modal.classList.replace('flex', 'hidden');
-        }
-        if(chatIntervals[modalId]) clearInterval(chatIntervals[modalId]);
+        if (!modal) return;
+        modal.classList.replace('hidden', 'flex');
+        ultimoMensaje[modalId] = null;
+        cargarMensajes(modalId);
+        marcarLeido(modalId);
+        chatIntervals[modalId] = setInterval(() => cargarMensajes(modalId), 2000);
+        document.getElementById('input-msg-' + modalId)?.focus();
+    }
+
+    // Escape cierra el chat abierto
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        const abierto = document.querySelector('.chat-modal.flex');
+        if (abierto) cerrarModalChat(abierto.id.replace('chat-modal-', ''));
+    });
+
+    function cerrarModalChat(modalId) {
+        document.getElementById('chat-modal-' + modalId)?.classList.replace('flex', 'hidden');
+        if (chatIntervals[modalId]) clearInterval(chatIntervals[modalId]);
+    }
+
+    // Al abrir el chat la alerta roja del laboratorio se apaga en el servidor y en el botón
+    function marcarLeido(modalId) {
+        const formData = new FormData();
+        formData.append('action', 'marcar_leido');
+        formData.append('lado', 'laboratorio');
+        formData.append('csrfmiddlewaretoken', csrf());
+        fetch(urlsChats[modalId], { method: 'POST', body: formData }).then(res => {
+            const btn = document.getElementById('btn-chat-' + modalId);
+            if (res.ok && btn) btn.classList.remove('bg-red-500', 'text-white', 'animate-pulse');
+        });
+    }
+
+    // Los mensajes se insertan como texto, nunca como HTML
+    function nodoMensaje(msg) {
+        const caja = document.createElement('div');
+        caja.className = 'p-3 rounded-xl shadow-sm border text-sm ' + (msg.es_mio ? 'border-emerald-200 ml-8 bg-emerald-50/50' : 'border-slate-200 mr-8 bg-white');
+        const cabecera = document.createElement('span');
+        cabecera.className = 'font-bold text-[10px] uppercase tracking-wider text-slate-500 mb-1.5 flex items-center gap-1.5';
+        const icono = document.createElement('i');
+        icono.className = msg.es_mio ? 'fa-solid fa-user-tie' : 'fa-solid fa-user-doctor';
+        const fecha = document.createElement('span');
+        fecha.className = 'font-medium lowercase text-slate-400 ml-auto';
+        fecha.textContent = msg.fecha;
+        cabecera.append(icono, document.createTextNode(' ' + msg.usuario), fecha);
+        const texto = document.createElement('p');
+        texto.className = 'text-slate-700 leading-relaxed whitespace-pre-wrap break-words';
+        texto.textContent = msg.texto;
+        caja.append(cabecera, texto);
+        return caja;
     }
 
     function cargarMensajes(modalId) {
@@ -333,49 +318,55 @@
         .then(res => res.json())
         .then(data => {
             const container = document.getElementById('chat-box-' + modalId);
-            if(!container) return;
-            
-            container.innerHTML = ''; 
-            
-            if(data.mensajes.length === 0) {
-                container.innerHTML = '<p class="text-center text-xs text-slate-400 italic mt-4">No hay mensajes en el historial.</p>';
+            if (!container) return;
+            const mensajes = data.mensajes || [];
+            const ultimo = mensajes.length ? mensajes[mensajes.length - 1].id : 0;
+            if (ultimoMensaje[modalId] === ultimo) return;
+            const llegoAjeno = ultimoMensaje[modalId] !== null && mensajes.length && !mensajes[mensajes.length - 1].es_mio;
+            ultimoMensaje[modalId] = ultimo;
+
+            container.replaceChildren();
+            if (!mensajes.length) {
+                const vacio = document.createElement('p');
+                vacio.className = 'text-center text-xs text-slate-400 italic mt-4';
+                vacio.textContent = 'No hay mensajes en el historial.';
+                container.append(vacio);
                 return;
             }
-            
-            data.mensajes.forEach(msg => {
-                const esMio = msg.es_mio;
-                const alignClass = esMio ? 'border-emerald-200 ml-8 bg-emerald-50/50' : 'border-slate-200 mr-8 bg-white';
-                const userIcon = esMio ? '<i class="fa-solid fa-user-tie"></i>' : '<i class="fa-solid fa-user-doctor"></i>';
-                
-                container.innerHTML += `
-                    <div class="p-3 rounded-xl shadow-sm border text-sm ${alignClass}">
-                        <span class="font-bold text-[10px] uppercase tracking-wider text-slate-500 block mb-1.5 flex items-center gap-1.5">
-                            ${userIcon} ${msg.usuario} <span class="font-medium lowercase text-slate-400 ml-auto">${msg.fecha}</span>
-                        </span>
-                        <p class="text-slate-700 leading-relaxed">${msg.texto}</p>
-                    </div>`;
-            });
+            mensajes.forEach(msg => container.append(nodoMensaje(msg)));
             container.scrollTop = container.scrollHeight;
+            if (llegoAjeno) marcarLeido(modalId);
         }).catch(err => console.log(err));
     }
 
     function enviarMensaje(event, modalId) {
         event.preventDefault();
         const input = document.getElementById('input-msg-' + modalId);
-        const mensaje = input.value;
-        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+        const error = document.getElementById('chat-error-' + modalId);
+        const mensaje = input.value.trim();
+        if (!mensaje) return;
 
         const formData = new FormData();
         formData.append('mensaje', mensaje);
-        formData.append('csrfmiddlewaretoken', csrfToken);
+        formData.append('lado', 'laboratorio');
+        formData.append('csrfmiddlewaretoken', csrf());
 
-        fetch(urlsChats[modalId], {
-            method: 'POST',
-            body: formData
-        }).then(() => {
+        fetch(urlsChats[modalId], { method: 'POST', body: formData })
+        .then(res => res.json().then(data => ({ ok: res.ok, data })))
+        .then(({ ok, data }) => {
+            if (!ok) {
+                error.textContent = data.error || 'No se pudo enviar el mensaje.';
+                error.classList.remove('hidden');
+                return;
+            }
+            error.classList.add('hidden');
             input.value = '';
-            cargarMensajes(modalId); // Recarga al instante tras enviar
-        }).catch(err => console.log(err));
+            cargarMensajes(modalId);
+        })
+        .catch(() => {
+            error.textContent = 'Sin conexión con el servidor. El mensaje no se envió.';
+            error.classList.remove('hidden');
+        });
     }
 </script>
-{% endblock %}
+{% endblock %}

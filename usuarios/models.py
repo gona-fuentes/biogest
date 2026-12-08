@@ -39,15 +39,26 @@ class User(AbstractUser):
         null=True, 
         help_text="N° de Registro Nacional de Prestadores de Salud (RNS)"
     )
+    # Se guarda solo el hash del PIN (mismo algoritmo que las contraseñas), nunca el PIN en claro
     pin_firma = models.CharField(
-        max_length=6, 
-        blank=True, 
-        null=True, 
-        help_text="PIN de 4-6 dígitos para autorizar la firma del informe"
+        max_length=128,
+        blank=True,
+        null=True,
+        help_text="Hash del PIN de 4-6 dígitos que autoriza la firma del informe"
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    def establecer_pin(self, pin):
+        from django.contrib.auth.hashers import make_password
+        self.pin_firma = make_password(pin)
+
+    def verificar_pin(self, pin):
+        from django.contrib.auth.hashers import check_password
+        if not self.pin_firma or not pin:
+            return False
+        return check_password(pin, self.pin_firma)
 
     class Meta:
         verbose_name = "Usuario"
@@ -55,4 +66,4 @@ class User(AbstractUser):
 
     def __str__(self):
         nombre_completo = self.get_full_name()
-        return f"{self.username} ({nombre_completo if nombre_completo else 'Sin nombre'})"
+        return f"{self.username} ({nombre_completo if nombre_completo else 'Sin nombre'})"

@@ -16,6 +16,10 @@ urlpatterns = [
     path('muestra/<int:examen_id>/', views.detalle_muestra, name='detalle_muestra'),
     path('muestra/<int:examen_id>/pdf/', views.generar_informe_pdf, name='generar_pdf'),
     path('muestra/<int:examen_id>/etiqueta/', views.etiqueta_frasco, name='etiqueta_qr'),
+
+    # Cadena de custodia por lectura QR y verificación de informes
+    path('custodia/', views.custodia_escanear, name='custodia_escanear'),
+    path('informes/verificar/', views.verificar_informe, name='verificar_informe'),
     path('asignar/<int:examen_id>/', views.asignar_patologo, name='asignar_patologo'),
 
     # ==========================================
@@ -42,4 +46,4 @@ urlpatterns = [
     path('api/check-pendientes/', views.api_check_pendientes, name='api_check_pendientes'),
     path('api/chat/<int:examen_id>/', views.api_chat_examen, name='api_chat_examen'),
     path('api/plantillas/<int:tipo_examen_id>/', views.api_obtener_plantillas, name='api_obtener_plantillas'),
-]
+]
