@@ -1,0 +1,93 @@
+{% load biogest_extras %}{% comment %}Tarjeta de una orden en la bandeja del patólogo, con su ventana de chat. "lista" indica si sus láminas ya llegaron.{% endcomment %}
+<div class="muestra-card {% if not lista %}opacity-80 {% endif %}bg-white rounded-lg shadow border-t-4 {% if muestra.resultado_critico %}border-critico{% else %}border-patologia{% endif %} p-5 flex flex-col justify-between transition-all duration-500" data-id="{{ muestra.id }}" data-lista="{% if lista %}1{% else %}0{% endif %}" data-patologo="{{ muestra.patologo_id|default:'' }}">
+    <div>
+        <div class="flex justify-between items-start mb-2">
+            <h3 class="text-xl font-black text-gray-800">{{ muestra.numero_correlativo }}</h3>
+            {% if muestra.resultado_critico %}
+                <span class="bg-red-100 text-red-800 text-[10px] font-bold px-2 py-1 rounded uppercase tracking-wider"><i class="fa-solid fa-triangle-exclamation"></i> Crítico</span>
+            {% else %}
+                {% if lista %}
+                <span class="{% if muestra.estado == 'Ingresada' %}bg-amber-50 text-amber-800 border-amber-200{% else %}bg-emerald-50 text-emerald-700 border-emerald-200{% endif %} border text-xs font-bold px-2 py-1 rounded">{{ muestra.estado }}</span>
+            {% else %}
+                <span class="bg-amber-50 text-amber-800 border-amber-200 border text-xs font-bold px-2 py-1 rounded">En laboratorio</span>
+            {% endif %}
+            {% endif %}
+        </div>
+        {# Circular 21: nombre social primero. Ley 20.584: RUT enmascarado en la bandeja #}
+        <p class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-user text-gray-400 w-4"></i> {{ muestra.paciente.nombre_preferente }}</p>
+        <p class="text-sm text-gray-600 mb-1 font-mono"><i class="fa-solid fa-id-card text-gray-400 w-4"></i> {{ muestra.paciente.rut|rut_mask }}</p>
+        <p class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-vial text-gray-400 w-4"></i> {{ muestra.tipo_examen.nombre }} · {{ muestra.cantidad_muestras }} frasco(s)</p>
+        <p class="text-xs text-gray-400 mt-3"><i class="fa-regular fa-calendar"></i> Ingresado: {{ muestra.fecha_recepcion|date:"d/m/Y" }}</p>
+        {# Avance físico de los frascos: la tarjeta pasa a "Listas para diagnóstico" con la entrega de láminas #}
+        <p class="text-xs mt-1 font-semibold {% if lista %}text-emerald-700{% else %}text-amber-700{% endif %}">
+            <i class="fa-solid fa-microscope"></i>
+            {% if lista %}Láminas entregadas ({{ muestra.muestras_listas }} de {{ muestra.muestras.all|length }}){% else %}En laboratorio: {{ muestra.muestras_listas }} de {{ muestra.muestras.all|length }} con láminas entregadas{% endif %}
+        </p>
+        {% if not lista %}
+        <ul class="text-[11px] text-gray-500 mt-1 space-y-0.5">
+            {% for m in muestra.muestras_pendientes_laboratorio %}<li>{{ m.codigo }} · {{ m.get_estado_display }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+        <p class="text-xs mt-1 {% if muestra.patologo %}text-gray-500{% else %}text-amber-600 font-bold{% endif %}">
+            <i class="fa-solid fa-user-doctor"></i>
+            {% if muestra.patologo %}Responsable: {% if muestra.patologo == request.user %}usted{% else %}{{ muestra.patologo.get_full_name|default:muestra.patologo.username }}{% endif %}{% else %}Sin patólogo asignado{% endif %}
+        </p>
+    </div>
+
+    <div class="mt-4 pt-4 border-t border-gray-100 space-y-2">
+        <div class="flex gap-2">
+            <button type="button" id="btn-chat-{{ muestra.id }}" onclick="abrirModalChat('{{ muestra.id }}')" class="flex-1 text-center px-3 py-2 rounded text-xs font-bold border transition {% if muestra.alerta_chat_patologo %}bg-red-500 text-white border-red-600 animate-pulse shadow-md{% else %}bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100{% endif %}">
+                <i class="fa-regular fa-comment-dots"></i> {% if muestra.alerta_chat_patologo %}Nuevo Mensaje{% else %}Chat{% endif %}
+            </button>
+
+            {% if not muestra.patologo %}
+            <form method="POST" action="{% url 'asignar_patologo' muestra.id %}" class="flex-1">
+                {% csrf_token %}
+                <button type="submit" class="w-full text-center bg-clinica hover:bg-gray-900 text-white px-3 py-2 rounded text-xs font-bold transition shadow-md">
+                    <i class="fa-solid fa-hand-holding-medical"></i> Tomar Caso
+                </button>
+            </form>
+            {% elif muestra.patologo == request.user or request.user.is_superuser %}
+            {% if lista %}
+            <a href="{% url 'detalle_muestra' muestra.id %}" class="flex-1 text-center bg-patologia hover:bg-emerald-600 text-white px-3 py-2 rounded text-xs font-bold transition shadow-md">
+                <i class="fa-solid fa-pen-to-square"></i> Evaluar
+            </a>
+            {% else %}
+            <a href="{% url 'detalle_muestra' muestra.id %}" title="Puede revisar la orden; el diagnóstico se habilita con la entrega de láminas" class="flex-1 text-center bg-gray-100 hover:bg-gray-200 text-gray-600 border border-gray-200 px-3 py-2 rounded text-xs font-bold transition">
+                <i class="fa-regular fa-eye"></i> Ver orden
+            </a>
+            {% endif %}
+            {% endif %}
+        </div>
+
+        {% if patologos %}
+        <form method="POST" action="{% url 'asignar_patologo' muestra.id %}" class="flex gap-2">
+            {% csrf_token %}
+            <select name="patologo_id" required class="flex-1 text-xs border border-gray-300 rounded px-2 py-1.5">
+                <option value="">{% if muestra.patologo %}Reasignar a...{% else %}Asignar a...{% endif %}</option>
+                {% for p in patologos %}
+                {% if p.id != muestra.patologo_id %}<option value="{{ p.id }}">{{ p.get_full_name|default:p.username }}</option>{% endif %}
+                {% endfor %}
+            </select>
+            <button type="submit" class="bg-gray-700 hover:bg-gray-900 text-white px-3 py-1.5 rounded text-xs font-bold">Asignar</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<div id="chat-modal-{{ muestra.id }}" class="chat-modal fixed inset-0 bg-black/50 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-lg shadow-xl max-w-lg w-full flex flex-col max-h-[80vh]">
+        <div class="p-4 border-b flex justify-between items-center bg-gray-50 rounded-t-lg">
+            <h3 class="font-bold text-gray-800"><i class="fa-solid fa-comments text-patologia"></i> Chat: {{ muestra.numero_correlativo }}</h3>
+            <button type="button" onclick="cerrarModalChat('{{ muestra.id }}')" aria-label="Cerrar chat" title="Cerrar" class="w-8 h-8 flex items-center justify-center rounded bg-gray-200 hover:bg-red-100 text-gray-600 hover:text-red-600 text-xl leading-none font-bold">&times;</button>
+        </div>
+        <div id="chat-box-{{ muestra.id }}" class="p-4 overflow-y-auto flex-1 space-y-3 bg-gray-50"></div>
+        <div class="p-4 border-t bg-white rounded-b-lg">
+            <form onsubmit="enviarMensaje(event, '{{ muestra.id }}')" class="flex gap-2">
+                <input type="text" id="input-msg-{{ muestra.id }}" required maxlength="1000" autocomplete="off" placeholder="Responder al laboratorio..." class="flex-1 min-w-0 text-sm px-3 py-2 border rounded focus:ring-patologia focus:outline-none">
+                <button type="submit" class="shrink-0 bg-clinica hover:bg-gray-900 text-white font-bold px-4 py-2 rounded text-sm flex items-center gap-2"><i class="fa-solid fa-paper-plane"></i> Enviar</button>
+            </form>
+            <p id="chat-error-{{ muestra.id }}" class="text-xs text-red-600 mt-2 hidden"></p>
+        </div>
+    </div>
+</div>

@@ -199,3 +199,8 @@ else:
 # del rollo más los 2 mm de margen interno por lado (unos 52 mm en papel de 58 mm y 76 mm en papel de 80 mm).
 _etiqueta = env('ETIQUETA_QR_MM', '76x40').lower().split('x')
 ETIQUETA_QR_MM = (int(_etiqueta[0]), int(_etiqueta[1]))
+
+# Etapa del recorrido desde la que el patólogo puede diagnosticar y emitir el informe.
+# DIAGNOSTICO = láminas entregadas al patólogo (por defecto). Usar MACROSCOPIA si en el
+# Servicio la descripción macroscópica la hace el propio patólogo.
+BIOGEST_DIAGNOSTICO_DESDE = env('BIOGEST_DIAGNOSTICO_DESDE', 'DIAGNOSTICO').upper()

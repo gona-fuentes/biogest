@@ -7,6 +7,9 @@ __pycache__/
 
 # Base de datos local de Django
 db.sqlite3
+*.sqlite3
+# Copias de la base para ensayar la demo
+respaldos/
 
 # Archivos de entorno y seguridad
 .env

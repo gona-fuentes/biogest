@@ -200,6 +200,26 @@ class OrdenClinica(models.Model):
     def informe_vigente(self):
         return self.informes.order_by('-version').first()
 
+    # --- Disponibilidad para el patólogo ------------------------------------------------
+    # La orden se asigna al registrarse (el plazo GES corre desde la recepción), pero el
+    # patólogo solo puede diagnosticar cuando el material llegó a su etapa del recorrido.
+    def _muestras_cargadas(self):
+        # Usa las muestras precargadas con prefetch_related si existen (bandeja), sin consultas extra
+        return list(self.muestras.all())
+
+    @property
+    def muestras_listas(self):
+        return sum(1 for m in self._muestras_cargadas() if muestra_lista_para_diagnostico(m.estado))
+
+    @property
+    def lista_para_diagnostico(self):
+        muestras = self._muestras_cargadas()
+        return bool(muestras) and all(muestra_lista_para_diagnostico(m.estado) for m in muestras)
+
+    @property
+    def muestras_pendientes_laboratorio(self):
+        return [m for m in self._muestras_cargadas() if not muestra_lista_para_diagnostico(m.estado)]
+
     def crear_muestras(self):
         """Crea las muestras que faltan hasta completar cantidad_muestras."""
         existentes = self.muestras.count()
@@ -247,6 +267,22 @@ class Muestra(models.Model):
 
     def __str__(self):
         return self.codigo
+
+
+# Orden del recorrido físico de una muestra (la retención por discrepancia queda fuera)
+RECORRIDO_MUESTRA = ['INGRESADA', 'VERIFICADA', 'MACROSCOPIA', 'PROCESAMIENTO', 'DIAGNOSTICO', 'ARCHIVADA']
+
+
+def muestra_lista_para_diagnostico(estado):
+    """
+    True si la muestra ya llegó a la etapa desde la que el patólogo puede diagnosticar.
+    Por defecto es la entrega de láminas (DIAGNOSTICO). Si en el Servicio la macroscopía la hace
+    el patólogo, se define BIOGEST_DIAGNOSTICO_DESDE=MACROSCOPIA en el .env.
+    """
+    desde = getattr(settings, 'BIOGEST_DIAGNOSTICO_DESDE', 'DIAGNOSTICO')
+    if estado not in RECORRIDO_MUESTRA or desde not in RECORRIDO_MUESTRA:
+        return False
+    return RECORRIDO_MUESTRA.index(estado) >= RECORRIDO_MUESTRA.index(desde)
 
 
 class EventoCustodia(RegistroInmutable):

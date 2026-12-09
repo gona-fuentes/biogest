@@ -68,7 +68,7 @@ def ordenes_en_bandeja(user):
     """
     pendientes = OrdenClinica.objects.exclude(estado='Finalizado').select_related(
         'paciente', 'tipo_examen', 'patologo'
-    ).order_by('-fecha_recepcion', '-id')
+    ).prefetch_related('muestras').order_by('-fecha_recepcion', '-id')
     if user.is_superuser:
         return pendientes
     return pendientes.filter(Q(patologo__isnull=True) | Q(patologo=user))
@@ -276,7 +276,10 @@ def dashboard_patologo(request):
         return redirect('dashboard_patologo')
 
     # 2. BANDEJA SUPERIOR: Muestras Pendientes
-    muestras_pendientes = ordenes_en_bandeja(request.user)
+    muestras_pendientes = list(ordenes_en_bandeja(request.user))
+    # Se separan según el recorrido físico: solo las que tienen sus láminas entregadas se evalúan
+    listas_diagnostico = [o for o in muestras_pendientes if o.lista_para_diagnostico]
+    en_laboratorio = [o for o in muestras_pendientes if not o.lista_para_diagnostico]
 
     # 3. BANDEJA INFERIOR: Historial General
     historial_queryset = OrdenClinica.objects.all().order_by('-fecha_recepcion')
@@ -297,6 +300,8 @@ def dashboard_patologo(request):
 
     context = {
         'muestras_pendientes': muestras_pendientes,
+        'listas_diagnostico': listas_diagnostico,
+        'en_laboratorio': en_laboratorio,
         'historial_examenes': historial_examenes,
         'query_historial': query_historial,
         # Solo el administrador reasigna; el patólogo toma los casos sin responsable
@@ -408,6 +413,15 @@ def detalle_muestra(request, examen_id):
             es_critico = request.POST.get('resultado_critico') == 'True'
             pin_ingresado = request.POST.get('pin_firma', '')
 
+            # Sin las láminas no hay material que diagnosticar: no se registra diagnóstico ni se emite
+            if not muestra.lista_para_diagnostico:
+                faltan = ', '.join(f"{m.codigo} ({m.get_estado_display().lower()})" for m in muestra.muestras_pendientes_laboratorio)
+                messages.error(request, f"❌ Aún no se puede registrar el diagnóstico: faltan las láminas de {faltan or 'la orden'}. "
+                                        "El texto se mantiene en pantalla, pero no se guardó.")
+                borrador = {'nota': nota_medica, 'estado': nuevo_estado, 'critico': es_critico, 'motivo': 'laminas'}
+                return render(request, 'biopsias/detalle_muestra.html',
+                              contexto_detalle(request, muestra, comentarios, es_patologo_user, borrador))
+
             if nuevo_estado == 'Finalizado' and muestra.estado != 'Finalizado':
                 error_pin = None
                 if not request.user.pin_firma:
@@ -418,7 +432,7 @@ def detalle_muestra(request, examen_id):
                     # Sin redirección: la página se vuelve a mostrar con lo que el patólogo escribió,
                     # para que un PIN mal digitado no le haga perder el informe
                     messages.error(request, error_pin)
-                    borrador = {'nota': nota_medica, 'estado': nuevo_estado, 'critico': es_critico}
+                    borrador = {'nota': nota_medica, 'estado': nuevo_estado, 'critico': es_critico, 'motivo': 'pin'}
                     return render(request, 'biopsias/detalle_muestra.html',
                                   contexto_detalle(request, muestra, comentarios, es_patologo_user, borrador))
 
@@ -484,6 +498,9 @@ def contexto_detalle(request, muestra, comentarios, es_patologo_user, borrador=N
         'borrador': borrador,
         'estado_formulario': borrador['estado'] if borrador else muestra.estado,
         'critico_formulario': borrador['critico'] if borrador else muestra.resultado_critico,
+        'lista_para_diagnostico': muestra.lista_para_diagnostico,
+        'muestras_listas': muestra.muestras_listas,
+        'pendientes_laboratorio': muestra.muestras_pendientes_laboratorio,
     }
 
 
@@ -702,8 +719,11 @@ def buscar_paciente_por_rut(request, rut):
 @user_passes_test(es_personal_autorizado, login_url=SIN_PERMISO)
 def api_check_pendientes(request):
     if es_patologo(request.user):
-        muestras = ordenes_en_bandeja(request.user).values('id', 'alerta_chat_patologo')
-        return JsonResponse({'muestras': [{'id': m['id'], 'alerta_chat': m['alerta_chat_patologo']} for m in muestras]})
+        # 'lista' permite que la bandeja mueva la tarjeta cuando el laboratorio entrega las láminas
+        return JsonResponse({'muestras': [
+            {'id': o.id, 'alerta_chat': o.alerta_chat_patologo, 'lista': o.lista_para_diagnostico}
+            for o in ordenes_en_bandeja(request.user)
+        ]})
     elif es_laboratorio(request.user):
         muestras = OrdenClinica.objects.exclude(estado='Finalizado').values('id', 'alerta_chat_laboratorio')
         return JsonResponse({'muestras': [{'id': m['id'], 'alerta_chat': m['alerta_chat_laboratorio']} for m in muestras]})

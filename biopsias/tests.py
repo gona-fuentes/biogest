@@ -79,6 +79,11 @@ class DatosBase(TestCase):
         orden.crear_muestras()
         return orden
 
+    def entregar_laminas(self, orden):
+        """Deja todas las muestras de la orden con sus láminas entregadas al patólogo."""
+        orden.muestras.update(estado=Muestra.Estado.DIAGNOSTICO)
+        return orden
+
 
 # --- CP-01 a CP-05: validaciones de ingreso -------------------------------------------
 class ValidacionesIngresoTests(DatosBase):
@@ -239,7 +244,7 @@ class InformeTests(DatosBase):
         shutil.rmtree(MEDIA_TEMPORAL, ignore_errors=True)
 
     def setUp(self):
-        self.orden = self.crear_orden(cantidad=1)
+        self.orden = self.entregar_laminas(self.crear_orden(cantidad=1))
         self.client.force_login(self.patologo)
         self.url = reverse('detalle_muestra', args=[self.orden.id])
 
@@ -674,7 +679,7 @@ class EstadoSinPatologoTests(DatosBase):
 
     @override_settings(MEDIA_ROOT=MEDIA_TEMPORAL)
     def test_cp75_quien_evalua_un_caso_libre_queda_como_responsable(self):
-        orden = self.crear_orden()
+        orden = self.entregar_laminas(self.crear_orden())
         orden.patologo = None
         orden.save()
         self.client.force_login(self.patologo)
@@ -729,3 +734,67 @@ class SegundoFactorTests(DatosBase):
         self.client.force_login(self.patologo)
         self.client.post(reverse('admin_gestion_rapida'), {'action': 'restablecer_2fa', 'user_id': self.tecnologo.id})
         self.assertEqual(len(list(devices_for_user(self.tecnologo))), 1)
+
+
+# --- CP-80 a CP-84: el diagnóstico depende del recorrido físico de la muestra -----------
+@override_settings(MEDIA_ROOT=MEDIA_TEMPORAL)
+class LaminasYDiagnosticoTests(DatosBase):
+
+    def bandeja(self):
+        self.client.force_login(self.patologo)
+        return self.client.get(reverse('dashboard_patologo'))
+
+    def test_cp80_orden_recien_ingresada_aparece_en_laboratorio_y_no_para_diagnostico(self):
+        orden = self.crear_orden(cantidad=2)
+        respuesta = self.bandeja()
+        self.assertIn(orden, respuesta.context['en_laboratorio'])
+        self.assertNotIn(orden, respuesta.context['listas_diagnostico'])
+        self.assertEqual(orden.patologo, self.patologo)          # sigue asignada desde el ingreso (plazo GES)
+
+    def test_cp81_con_todas_las_laminas_entregadas_pasa_a_listas_para_diagnostico(self):
+        orden = self.crear_orden(cantidad=2)
+        primera, segunda = orden.muestras.all()
+        primera.estado = Muestra.Estado.DIAGNOSTICO
+        primera.save()
+        self.assertFalse(OrdenClinica.objects.get(pk=orden.pk).lista_para_diagnostico)   # falta un frasco
+        segunda.estado = Muestra.Estado.DIAGNOSTICO
+        segunda.save()
+        self.assertIn(orden, self.bandeja().context['listas_diagnostico'])
+        estado = {m['id']: m['lista'] for m in self.client.get(reverse('api_check_pendientes')).json()['muestras']}
+        self.assertTrue(estado[orden.id])
+
+    def test_cp82_no_se_registra_diagnostico_ni_se_emite_sin_laminas(self):
+        orden = self.crear_orden(cantidad=1)
+        self.client.force_login(self.patologo)
+        respuesta = self.client.post(reverse('detalle_muestra', args=[orden.id]), {
+            'action': 'actualizar_diagnostico', 'estado': 'Finalizado',
+            'nota': 'Diagnóstico anticipado.', 'pin_firma': '4321'})
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, 'faltan las láminas')
+        self.assertContains(respuesta, 'Diagnóstico anticipado.')       # el texto no se pierde
+        orden.refresh_from_db()
+        self.assertNotEqual(orden.estado, 'Finalizado')
+        self.assertFalse(Informe.objects.exists())
+        self.assertFalse(orden.comentarios.filter(tipo='Diagnóstico / Nota').exists())
+
+    def test_cp83_la_entrega_de_laminas_por_custodia_habilita_el_diagnostico(self):
+        orden = self.crear_orden(cantidad=1)
+        muestra = orden.muestras.get()
+        self.client.force_login(self.tecnologo)
+        url = reverse('custodia_escanear')
+        for accion in ('verificar', 'macroscopia', 'procesamiento', 'patologo'):
+            self.client.post(url, {'token': muestra.token_qr, 'accion': accion})
+        self.assertTrue(OrdenClinica.objects.get(pk=orden.pk).lista_para_diagnostico)
+        self.client.force_login(self.patologo)
+        self.client.post(reverse('detalle_muestra', args=[orden.id]), {
+            'action': 'actualizar_diagnostico', 'estado': 'Finalizado',
+            'nota': 'Diagnóstico con láminas.', 'pin_firma': '4321'})
+        self.assertTrue(Informe.objects.filter(orden=orden).exists())
+
+    @override_settings(BIOGEST_DIAGNOSTICO_DESDE='MACROSCOPIA')
+    def test_cp84_la_etapa_de_inicio_del_diagnostico_es_configurable(self):
+        orden = self.crear_orden(cantidad=1)
+        orden.muestras.update(estado=Muestra.Estado.MACROSCOPIA)
+        self.assertTrue(OrdenClinica.objects.get(pk=orden.pk).lista_para_diagnostico)
+        orden.muestras.update(estado=Muestra.Estado.RETENIDA)
+        self.assertFalse(OrdenClinica.objects.get(pk=orden.pk).lista_para_diagnostico)
