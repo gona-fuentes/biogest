@@ -808,7 +808,7 @@ def etiqueta_frasco(request, examen_id):
     # Segundo identificador sin exponer la identidad completa: iniciales y RUT enmascarado
     iniciales = ''.join(p[0] for p in orden.paciente.nombre_preferente.split() if p).upper()
     # Tamaño de la etiqueta en mm (ancho, alto). Se ajusta en settings según el rollo de la impresora térmica.
-    ancho, alto = getattr(settings, 'ETIQUETA_QR_MM', (76, 40))
+    ancho, alto = getattr(settings, 'ETIQUETA_QR_MM', (50, 25))
     return render(request, 'biopsias/etiqueta_qr.html', {
         'orden': orden,
         'etiquetas': etiquetas,

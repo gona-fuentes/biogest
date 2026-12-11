@@ -9,12 +9,12 @@
         :root {
             --w: {{ ancho_mm }}mm;
             --h: {{ alto_mm }}mm;
-            --margen: 2mm;
+            --margen: 0.6mm;
             --qr: min(calc(var(--h) - 2 * var(--margen)), calc(var(--w) * 0.5));
             /* Base tipográfica: depende del alto y del ancho que queda para el texto */
             --base: min(var(--h), calc(var(--w) * 0.55));
             /* Ancho que queda para el texto al lado del QR */
-            --texto: calc(var(--w) - var(--qr) - 2 * var(--margen) - 1.5mm);
+            --texto: calc(var(--w) - var(--qr) - 2 * var(--margen) - 1.2mm);
         }
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: Arial, Helvetica, sans-serif; }
         body { background: #e2e8f0; padding: 16px; }
@@ -30,7 +30,7 @@
             color: #000;
             display: flex;
             align-items: center;
-            gap: 1.5mm;
+            gap: 1.2mm;
             overflow: hidden;
             outline: 1px dashed #64748b;
         }
@@ -40,9 +40,9 @@
 
         .datos { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--h) * 0.02); }
         .marca { font-size: clamp(1.6mm, calc(var(--base) * 0.06), 2.4mm); font-weight: 700; text-transform: uppercase; white-space: nowrap; }
-        .codigo { font-size: clamp(2.2mm, min(calc(var(--base) * 0.12), calc(var(--texto) / 8.2)), 4.6mm); font-weight: 900; line-height: 1.05; white-space: nowrap; }
+        .codigo { font-size: clamp(2.2mm, min(calc(var(--base) * 0.14), calc(var(--texto) / 8.2)), 4.8mm); font-weight: 900; line-height: 1.05; overflow-wrap: anywhere; }
         .linea {
-            font-size: clamp(1.9mm, min(calc(var(--base) * 0.075), calc(var(--texto) / 9)), 3.2mm); line-height: 1.15;
+            font-size: clamp(1.9mm, min(calc(var(--base) * 0.095), calc(var(--texto) / 9)), 3.4mm); line-height: 1.15;
             /* Hasta dos renglones por dato, para que el examen y el RUT no queden cortados */
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word;
         }
@@ -59,9 +59,9 @@
             .etiqueta:last-child { break-after: auto; page-break-after: auto; }
         }
     </style>
-    <!-- Sin tamaño de hoja fijo: se usa el papel elegido en la impresora (por ejemplo el rollo de 58 u 80 mm),
-         siempre en vertical. Con margen cero Chrome tampoco agrega encabezado ni pie de página. -->
-    <style>@page { margin: 0; }</style>
+    <!-- La hoja mide exactamente lo mismo que la etiqueta, de modo que la impresora no parta
+         una etiqueta en dos hojas ni reescale el contenido. Con margen cero Chrome tampoco agrega encabezado ni pie de página. -->
+    <style>@page { size: {{ ancho_mm }}mm {{ alto_mm }}mm; margin: 0; }</style>
 </head>
 <body>
     <div class="hojas">

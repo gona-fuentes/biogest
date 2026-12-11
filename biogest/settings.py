@@ -194,10 +194,10 @@ else:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 
 # Etiquetas QR de los frascos: tamaño de cada etiqueta en mm (ancho, alto).
-# Se define en el .env como ETIQUETA_QR_MM=76x40 para el rollo de 80 mm de la impresora
-# del Servicio. El ancho no debe superar el área imprimible
+# Se define en el .env como ETIQUETA_QR_MM=50x25, que es la etiqueta de 50,8 x 25,4 mm
+# del rollo que usa el Servicio. El ancho no debe superar el área imprimible
 # del rollo más los 2 mm de margen interno por lado (unos 52 mm en papel de 58 mm y 76 mm en papel de 80 mm).
-_etiqueta = env('ETIQUETA_QR_MM', '76x40').lower().split('x')
+_etiqueta = env('ETIQUETA_QR_MM', '50x25').lower().split('x')
 ETIQUETA_QR_MM = (int(_etiqueta[0]), int(_etiqueta[1]))
 
 # Etapa del recorrido desde la que el patólogo puede diagnosticar y emitir el informe.
